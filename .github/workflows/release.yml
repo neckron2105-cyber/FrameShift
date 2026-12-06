@@ -1,0 +1,85 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.0.0)'
+        required: true
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.tag }}"
+          } else {
+            $tag = "${{ github.ref_name }}"
+          }
+          $cleanVersion = $tag.TrimStart('v')
+          echo "tag=$tag" >> $env:GITHUB_OUTPUT
+          echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
+
+      - name: Run unit tests
+        run: dotnet test tests/MonitorFlow.Core.Tests/MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
+
+      - name: Publish self-contained win-x64 portable app
+        run: >
+          dotnet publish src/MonitorFlow.App/MonitorFlow.App.csproj
+          -c Release
+          -r win-x64
+          -p:Platform=x64
+          -p:SelfContained=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o publish/FrameShift
+
+      - name: Package portable ZIP and SHA-256 checksum
+        shell: pwsh
+        run: |
+          $tag = "${{ steps.version.outputs.tag }}"
+          Copy-Item LICENSE publish/FrameShift/LICENSE
+          Copy-Item THIRD_PARTY_NOTICES.md publish/FrameShift/THIRD_PARTY_NOTICES.md
+
+          New-Item -ItemType Directory -Force release-artifacts | Out-Null
+          $zipName = "FrameShift-$tag-win-x64.zip"
+          $zipPath = "release-artifacts/$zipName"
+          Compress-Archive -Path "publish/FrameShift/*" -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FrameShift-${{ steps.version.outputs.tag }}-win-x64
+          path: release-artifacts/*
+
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.version.outputs.tag }}" release-artifacts/* `
+            --title "FrameShift ${{ steps.version.outputs.tag }}" `
+            --generate-notes

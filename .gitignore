@@ -1,0 +1,46 @@
+## Build outputs & publish artifacts
+[Bb]in/
+[Oo]bj/
+[Dd]ist/
+[Rr]elease/
+[Dd]ebug/
+x64/
+x86/
+ARM64/
+AppPackages/
+BundleArtifacts/
+TestResults/
+*.nupkg
+*.snupkg
+*.msix
+*.msixbundle
+*.appx
+*.zip
+
+## Visual Studio / Rider / VS Code user files
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+
+## Logs, crash dumps & local runtime config
+*.log
+*.dmp
+crash.log
+config.json
+config.json.bak
+*.corrupt-*.bak
+
+## OS / Editor junk
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+*.tmp
+*.bak

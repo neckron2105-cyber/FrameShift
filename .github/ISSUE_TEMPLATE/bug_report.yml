@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a crash, display switching issue, audio routing bug, or controller problem.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Activate profile '...'
+        2. Connect controller / turn on TV '...'
+        3. Observe '...'
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: FrameShift version
+      placeholder: "e.g. v1.0.0"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: System & Hardware
+      description: Display, audio, and controller bugs strongly depend on hardware and Windows build.
+      placeholder: |
+        - Windows version/build (winver): e.g. Windows 11 24H2 (26100)
+        - GPU & driver: e.g. NVIDIA RTX 4080
+        - Displays & connections: e.g. Monitor 1 (DP), Living Room TV (HDMI 2.1)
+        - Audio output / AVR: e.g. HDMI AVR / USB speakers
+        - Controller(s) (if relevant): e.g. Xbox Series X via Wireless Adapter / DualSense via Bluetooth
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Crash log or relevant details (optional)
+      description: If the app crashed, attach or paste `%AppData%\FrameShift\crash.log` (remove any personal info if needed).
+      render: text

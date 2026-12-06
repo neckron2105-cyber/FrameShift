@@ -1,0 +1,142 @@
+<p align="center">
+  <img src="src/MonitorFlow.App/Assets/FrameShiftLogo.png" alt="FrameShift Logo" width="96" />
+</p>
+
+<h1 align="center">FrameShift</h1>
+
+<p align="center">
+  Native Windows 11 desktop app for effortless <strong>Desk ↔ Living-Room TV</strong> switching, multi-monitor profiles, HDR, audio routing, Console Mode, and gamepad automation.
+</p>
+
+<p align="center">
+  <strong>English</strong> · <a href="README.es.md">Español</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/neckron2105-cyber/FrameShift/actions/workflows/ci.yml">
+    <img src="https://github.com/neckron2105-cyber/FrameShift/actions/workflows/ci.yml/badge.svg" alt="CI Status" />
+  </a>
+  <a href="https://github.com/neckron2105-cyber/FrameShift/releases">
+    <img src="https://img.shields.io/github/v/release/neckron2105-cyber/FrameShift?include_prereleases&label=Release" alt="Latest Release" />
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License" />
+  </a>
+  <img src="https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D6.svg" alt="Windows 11 x64" />
+  <img src="https://img.shields.io/badge/.NET-10%20%7C%20WinUI%203-512BD4.svg" alt=".NET 10 | WinUI 3" />
+</p>
+
+---
+
+## Preview
+
+<p align="center">
+  <img src="docs/images/main-window.png" alt="FrameShift Main Window" width="820" />
+</p>
+
+<p align="center">
+  <img src="docs/images/osd-steam.png" alt="Hardware OSD — Steam Big Picture" width="405" />
+  &nbsp;
+  <img src="docs/images/osd-xbox.png" alt="Hardware OSD — Xbox Game Mode" width="405" />
+</p>
+
+<p align="center">
+  <img src="docs/images/controller-prompt.png" alt="2-Second Hold-to-Confirm Gamepad Overlay" width="440" />
+</p>
+
+---
+
+## Features
+
+### Reliable Multi-Monitor & Living-Room TV Switching
+- **1-Click Profiles, Rollback & Pending Audio Retry:** Switch profiles from the main bar, system tray, or a configurable global hotkey (`Ctrl + Alt + P`). Includes a 1-click **Return to previous profile** button and separate video/audio status reporting with **Retry Audio** (zero display flicker if an HDMI TV or AVR finishes its handshake a few seconds late).
+- **Safe Windows Topology Preservation:** Uses native `SetDisplayConfig` (`SDC_TOPOLOGY_SUPPLIED | SDC_ALLOW_PATH_ORDER_CHANGES`) to preserve your Windows-configured resolution, refresh rate, DPI scale, and HDR by default, with optional per-monitor overrides and a hard guard that never disables your last active screen.
+- **Exact Monitor Identity:** Matches monitors by exact Windows device ID first and only falls back to EDID vendor/product when unambiguous—preventing identical monitor models from receiving each other's actions.
+- **Test Before Committing (15 s):** Non-destructive profile preview with automatic 15-second rollback (defers launching/closing apps until confirmed), plus separate video and audio test actions in the Living Room Wizard.
+
+### HDR & Calibrated Color Profiles
+- **Native Windows 11 HDR Control:** Supports Windows 11 24H2+ `GET_ADVANCED_COLOR_INFO_2` / `SET_HDR_STATE` (with compatible fallback for earlier Windows builds).
+- **Windows HDR ICC/ICM Profiles:** Automatically switch calibrated Windows HDR color profiles (`mscms.dll`) per monitor when HDR is enabled.
+
+### Console Mode & Hardware OSD Telemetry
+- **Automatic Console View Detection:** Detects **Steam Big Picture** and **Xbox App / Windows Game Mode** with optional automatic profile switching and revert on exit—always respecting later manual profile changes.
+- **Non-Intrusive Hardware OSD:** Animated, click-through, non-focus-stealing top-center overlay (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`) displaying active video/audio specs and a live CAD monitor port map (`DP` / `HDMI` / `NO SIG`).
+
+### Xbox (XInput) & PlayStation (DS4 / DualSense) Gamepad Support
+- **Per-Controller Profiles:** Assign different profiles to individual controllers with optional instant auto-switch and custom disconnect revert behavior.
+- **2-Second Hold-to-Confirm Overlay:** Confirm profile switches from the couch by holding `A` / `✕` for 2 seconds, or cycle profiles via `LB + RB + View`.
+- **Smart Real-World Guards:** Mid-game battery-death revert protection, multi-controller conflict locking (a second controller connecting will not hijack the active gaming session), and Xbox Home long-press power-off filtering.
+
+### Native Design & Resilience
+- **Graphite Pro & Studio Daylight UI:** Dark, Light, and System themes, live English / Spanish localization, custom vector icons, dynamic wallpaper accent extraction, and **Exo 2** typography.
+- **Protected Configuration:** Stored in `%AppData%\FrameShift\config.json` with automatic `.bak` backups, strict JSON import validation, corruption preservation, and zero-delay logon startup via per-user Task Scheduler.
+
+---
+
+## Download & Installation
+
+1. Go to the [**Releases**](https://github.com/neckron2105-cyber/FrameShift/releases) page.
+2. Download the latest portable archive: `FrameShift-vX.Y.Z-win-x64.zip` (self-contained: includes both **.NET 10** and **Windows App SDK**, no extra runtime needed).
+3. Extract it to a permanent folder (for example, `C:\Apps\FrameShift\`) and run **`FrameShift.exe`**.
+
+### Note on Windows SmartScreen
+Because `FrameShift.exe` is an open-source build without a paid code-signing certificate, Windows Defender SmartScreen may display *"Windows protected your PC"* the first time you launch it.
+- Click **More info → Run anyway** if you choose to run the prebuilt release.
+- Every official release is built transparently by [**GitHub Actions**](.github/workflows/release.yml) directly from this repository and published alongside `SHA256SUMS.txt` so you can verify the ZIP integrity before extracting:
+  ```powershell
+  Get-FileHash .\FrameShift-v1.0.0-win-x64.zip -Algorithm SHA256
+  ```
+- You can also audit and build the app yourself from source using the steps below.
+
+---
+
+## Requirements
+
+- **OS:** Windows 11 (x64) — compatible with Windows 10 build 19041+ (24H2+ recommended for native HDR state APIs).
+- **For building from source:** [.NET 10 SDK (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows.
+
+---
+
+## Build From Source
+
+```powershell
+# 1. Clone the repository
+git clone https://github.com/neckron2105-cyber/FrameShift.git
+cd FrameShift
+
+# 2. Run the unit test suite (48 tests)
+dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
+
+# 3. Publish a self-contained portable build into dist\
+dotnet publish src\MonitorFlow.App\MonitorFlow.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:SelfContained=true -o dist
+```
+
+Then launch `dist\FrameShift.exe` (or double-click `Abrir-FrameShift.bat`).
+
+---
+
+## Known Limitations
+
+- **Multiple identical Xbox controllers on one Xbox Wireless Adapter:** Windows exposes identical controllers paired to the same official USB dongle with indistinguishable hardware IDs in some scenarios; Bluetooth or distinct controller models can always be differentiated per-controller.
+- **HDMI-CEC on desktop GPUs:** Standard desktop NVIDIA/AMD/Intel GPUs do not expose hardware HDMI-CEC pins to Windows. Turning a TV on/off automatically via HDMI-CEC requires external hardware (e.g. a Pulse-Eight USB-CEC adapter) or network/Smart TV wake automation.
+
+---
+
+## Project Structure
+
+```text
+├── src/
+│   ├── MonitorFlow.Core/      # Display, HDR, Audio, Rules, Console Mode & XInput engine
+│   └── MonitorFlow.App/       # WinUI 3 UI, Hardware OSD, Tray Icon & Dialogs (outputs FrameShift.exe)
+├── tests/
+│   └── MonitorFlow.Core.Tests # 48 xUnit tests covering rules, display matching, config & controllers
+├── docs/images/               # README screenshots
+└── .github/workflows/         # Automated CI build/test & self-contained GitHub Releases
+```
+
+---
+
+## License & Third-Party Notices
+
+FrameShift is licensed under the [**MIT License**](LICENSE).  
+See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library and font attributions (including **Exo 2** under SIL OFL 1.1).

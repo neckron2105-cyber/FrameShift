@@ -1,0 +1,232 @@
+<Page
+    x:Class="MonitorFlow.App.Pages.RulesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer
+        HorizontalScrollMode="Disabled"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="18" Padding="28,20,28,28">
+            <!-- Header -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4">
+                    <TextBlock x:Name="RulesTitleText" Text="Reglas Inteligentes" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock
+                        x:Name="RulesSubtitleText"
+                        Foreground="{StaticResource GraphiteMutedTextBrush}"
+                        TextWrapping="Wrap" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <Button Click="LivingRoomWizardButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Border x:Name="TvWizardIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                            <TextBlock x:Name="TvWizardBtnText" />
+                        </StackPanel>
+                    </Button>
+                    <Button Click="NewAppRuleButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Border x:Name="NewAppRuleIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NewAppRuleBtnText" />
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource AccentButtonStyle}" Click="NewRuleButton_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="7">
+                            <Border x:Name="NewMonitorRuleIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                            <TextBlock x:Name="NewMonitorRuleBtnText" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- Automation status banner -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="18,14">
+                <Grid ColumnSpacing="20">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="EngineTitleText" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock
+                            x:Name="EngineDescText"
+                            FontSize="12"
+                            TextWrapping="Wrap"
+                            Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                    </StackPanel>
+                    <ToggleSwitch
+                        x:Name="AutomationMasterSwitch"
+                        Grid.Column="1"
+                        MinWidth="0"
+                        VerticalAlignment="Center"
+                        Toggled="AutomationMasterSwitch_Toggled" />
+                </Grid>
+            </Border>
+
+            <!-- App / Game Auto-Switch Rules Section (#1) -->
+            <StackPanel Spacing="10">
+                <TextBlock x:Name="AppRulesHeaderText" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <StackPanel x:Name="AppRulesListPanel" Spacing="10" />
+            </StackPanel>
+
+            <!-- Controller Trigger Card -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="18,16">
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="GamepadCardIconHost" Grid.Column="0" Width="24" Height="24" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="GamepadCardTitleText" FontWeight="SemiBold" FontSize="15" />
+                                <TextBlock
+                                    x:Name="XInputStatusText"
+                                    FontSize="12"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="GamepadCardDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="XInputEnableSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="XInputConfigChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <Grid ColumnSpacing="14" RowSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="170" />
+                        </Grid.ColumnDefinitions>
+
+                        <ComboBox
+                            x:Name="XInputTargetProfileCombo"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="XInputConfigChanged" />
+
+                        <ComboBox
+                            x:Name="XInputRevertProfileCombo"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="XInputConfigChanged" />
+
+                        <NumberBox
+                            x:Name="XInputTimeoutBox"
+                            Grid.Column="2"
+                            SpinButtonPlacementMode="Compact"
+                            Minimum="5"
+                            Maximum="60"
+                            ValueChanged="XInputTimeoutBox_ValueChanged" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="16">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                            <CheckBox x:Name="XInputAskConfirmCheck" Checked="XInputConfigChanged" Unchecked="XInputConfigChanged" />
+                            <CheckBox x:Name="XInputGamepadConfirmCheck" Checked="XInputConfigChanged" Unchecked="XInputConfigChanged" />
+                            <CheckBox x:Name="XInputRevertCheck" Checked="XInputConfigChanged" Unchecked="XInputConfigChanged" />
+                            <CheckBox x:Name="XInputProtectGameRevertCheck" Checked="XInputConfigChanged" Unchecked="XInputConfigChanged" />
+                        </StackPanel>
+
+                        <Button Grid.Column="1" VerticalAlignment="Center" Click="TestXInputPromptButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Border x:Name="TestPromptIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TestPromptBtnText" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Per-Controller Individual Profile Assignments -->
+                    <StackPanel Spacing="10">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                x:Name="PerControllerHeaderText"
+                                Grid.Column="0"
+                                FontWeight="SemiBold"
+                                FontSize="13.5"
+                                VerticalAlignment="Center" />
+                            <Button
+                                Grid.Column="1"
+                                Click="AssignControllerButton_Click">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <FontIcon Glyph="&#xE710;" FontSize="12" />
+                                    <TextBlock x:Name="AssignControllerBtnText" />
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <StackPanel x:Name="ControllerAssignmentsPanel" Spacing="8" />
+
+                        <!-- Technical caveat strip -->
+                        <Border
+                            Background="{StaticResource GraphiteRecessedBrush}"
+                            BorderBrush="{StaticResource GraphiteSubtleBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="12,10">
+                            <Grid ColumnSpacing="10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <FontIcon
+                                    Grid.Column="0"
+                                    Glyph="&#xE946;"
+                                    FontSize="13"
+                                    VerticalAlignment="Top"
+                                    Margin="0,2,0,0"
+                                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                                <TextBlock
+                                    x:Name="PerControllerCaveatText"
+                                    Grid.Column="1"
+                                    FontSize="11.5"
+                                    TextWrapping="Wrap"
+                                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Monitor Rules Header & List -->
+            <TextBlock x:Name="MonitorRulesHeaderText" Style="{StaticResource SubtitleTextBlockStyle}" />
+            <StackPanel x:Name="RulesListPanel" Spacing="12" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

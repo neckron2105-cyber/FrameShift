@@ -1,0 +1,20 @@
+name: Feature Request
+description: Suggest an improvement or new automation capability for FrameShift.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What workflow or problem would this solve?
+      description: Describe how you use FrameShift (e.g. Desk ↔ Living Room, multi-controller, HDR) and what is missing.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain how you imagine this feature working.
+    validations:
+      required: true

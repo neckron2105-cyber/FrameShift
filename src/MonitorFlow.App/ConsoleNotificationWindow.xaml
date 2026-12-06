@@ -1,0 +1,194 @@
+<Window
+    x:Class="MonitorFlow.App.ConsoleNotificationWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid
+        x:Name="RootGrid"
+        RequestedTheme="Dark"
+        Background="#0C0C0E">
+
+        <!-- Hardware OSD Telemetry 2C Frame -->
+        <Border
+            x:Name="OsdFrame"
+            Background="#0C0C0E"
+            BorderBrush="#33FFFFFF"
+            BorderThickness="1.5"
+            CornerRadius="4"
+            RenderTransformOrigin="0.5,0">
+            <Border.RenderTransform>
+                <CompositeTransform x:Name="OsdTransform" TranslateY="0" ScaleY="1" />
+            </Border.RenderTransform>
+
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="30" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="3" />
+                </Grid.RowDefinitions>
+
+                <!-- Top Telemetry Strip with Blinking LED -->
+                <Border
+                    Grid.Row="0"
+                    Background="#16161A"
+                    BorderBrush="#1AFFFFFF"
+                    BorderThickness="0,0,0,1"
+                    Padding="14,0">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel
+                            Grid.Column="0"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            VerticalAlignment="Center">
+                            <Border
+                                x:Name="StatusLed"
+                                Width="8"
+                                Height="8"
+                                CornerRadius="2"
+                                Background="#38BDF8"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="PlatformLabelText"
+                                Text="STEAM // BIG PICTURE"
+                                FontFamily="Consolas"
+                                FontSize="11"
+                                FontWeight="Bold"
+                                CharacterSpacing="75"
+                                Foreground="#E4E4E7"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel
+                            Grid.Column="1"
+                            Orientation="Horizontal"
+                            Spacing="14"
+                            VerticalAlignment="Center">
+                            <TextBlock
+                                x:Name="SyncStatusText"
+                                Text="SIGNAL LOCKED"
+                                FontFamily="Consolas"
+                                FontSize="11"
+                                FontWeight="Bold"
+                                CharacterSpacing="70"
+                                Foreground="#38BDF8"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="ShortcutText"
+                                Text="LB+RB+VIEW"
+                                FontFamily="Consolas"
+                                FontSize="11"
+                                CharacterSpacing="55"
+                                Foreground="#71717A"
+                                VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Main Telemetry Body + CAD Monitor Mini-Map -->
+                <Grid
+                    Grid.Row="1"
+                    Padding="18,13,18,16"
+                    ColumnSpacing="18">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Left: Large Title + 2-Column Hardware Signal Specs -->
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="8">
+                        <TextBlock
+                            x:Name="HeadlineText"
+                            Text="MODO SALA"
+                            FontFamily="{StaticResource Exo2Font}"
+                            FontSize="22"
+                            FontWeight="ExtraBold"
+                            CharacterSpacing="20"
+                            Foreground="#FFFFFF"
+                            TextTrimming="CharacterEllipsis"
+                            MaxLines="1" />
+
+                        <Grid ColumnSpacing="22">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" Spacing="3">
+                                <TextBlock
+                                    x:Name="VideoLabelText"
+                                    Text="SEÑAL DE VIDEO"
+                                    FontFamily="Consolas"
+                                    FontSize="9.5"
+                                    CharacterSpacing="60"
+                                    Foreground="#71717A" />
+                                <TextBlock
+                                    x:Name="VideoSpecText"
+                                    Text="LIVING ROOM TV · 4K 120HZ · HDR"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    LineHeight="16"
+                                    Foreground="#E4E4E7"
+                                    TextTrimming="CharacterEllipsis"
+                                    MaxLines="1" />
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="1" Spacing="3">
+                                <TextBlock
+                                    x:Name="AudioLabelText"
+                                    Text="SALIDA AUDIO"
+                                    FontFamily="Consolas"
+                                    FontSize="9.5"
+                                    CharacterSpacing="60"
+                                    Foreground="#71717A" />
+                                <TextBlock
+                                    x:Name="AudioSpecText"
+                                    Text="HDMI AUDIO"
+                                    FontFamily="Consolas"
+                                    FontSize="12"
+                                    FontWeight="SemiBold"
+                                    LineHeight="16"
+                                    Foreground="#E4E4E7"
+                                    TextTrimming="CharacterEllipsis"
+                                    MaxLines="1" />
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- Right: CAD Monitor Topology Map with Port Labels -->
+                    <Border
+                        x:Name="TopologyDivider"
+                        Grid.Column="1"
+                        BorderBrush="#1AFFFFFF"
+                        BorderThickness="1,0,0,0"
+                        Padding="18,0,0,0"
+                        VerticalAlignment="Center">
+                        <StackPanel
+                            x:Name="MonitorTopologyPanel"
+                            Orientation="Horizontal"
+                            Spacing="10"
+                            VerticalAlignment="Bottom" />
+                    </Border>
+                </Grid>
+
+                <!-- Bottom Flat Hardware Drain Bar -->
+                <Grid Grid.Row="2" Background="#18181C">
+                    <Border
+                        x:Name="DrainBarFill"
+                        Background="#38BDF8"
+                        HorizontalAlignment="Stretch"
+                        RenderTransformOrigin="0,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="DrainBarScale" ScaleX="1" />
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

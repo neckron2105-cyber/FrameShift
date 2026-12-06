@@ -1,0 +1,416 @@
+using MonitorFlow.Core.Models;
+
+namespace MonitorFlow.Core.Services;
+
+public sealed class RuleEngine
+{
+    private sealed record PreviousStateSnapshot(string? PreviousProfileId, DisplayProfile CapturedProfile, string AppliedProfileId);
+
+    private readonly IDisplayService _displayService;
+    private readonly IAudioService _audioService;
+    private readonly ProfileApplier _profileApplier;
+    private readonly IActivityLogger _logger;
+    private readonly SemaphoreSlim _evalLock = new(1, 1);
+
+    private Dictionary<string, MonitorInfo> _knownPhysicalMonitors = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PreviousStateSnapshot> _activeRuleRestores = new(StringComparer.OrdinalIgnoreCase);
+    private bool _initialized;
+
+    public Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
+
+    public event EventHandler? KnownMonitorsUpdated;
+
+    public RuleEngine(
+        IDisplayService displayService,
+        IAudioService audioService,
+        ProfileApplier profileApplier,
+        IActivityLogger logger)
+    {
+        _displayService = displayService;
+        _audioService = audioService;
+        _profileApplier = profileApplier;
+        _logger = logger;
+    }
+
+    public void Initialize(AppConfig config)
+    {
+        var monitors = _displayService.GetMonitors(includeModes: false);
+        _knownPhysicalMonitors = monitors
+            .Where(m => m.IsAvailable)
+            .ToDictionary(m => m.MonitorId, m => m, StringComparer.OrdinalIgnoreCase);
+
+        if (MergeKnownMonitors(config, monitors))
+        {
+            KnownMonitorsUpdated?.Invoke(this, EventArgs.Empty);
+        }
+
+        _initialized = true;
+        _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+            $"Iniciado con {_knownPhysicalMonitors.Count} pantalla(s) física(s) detectada(s).");
+    }
+
+    public bool IsRuleCurrentlyActive(string ruleId) => _activeRuleRestores.ContainsKey(ruleId);
+
+    /// <summary>
+    /// Evalúa cambios físicos (conexión/encendido y desconexión/apagado) y dispara o revierte reglas.
+    /// Si ninguna regla aplica y KeepActiveProfileOnHardwareChange está activado, protege el perfil activo
+    /// para que conectar o desconectar otra pantalla no lo altere.
+    /// Devuelve true si se ejecutó alguna acción.
+    /// </summary>
+    public async Task<bool> EvaluateHardwareChangeAsync(
+        AppConfig config,
+        CancellationToken ct = default,
+        bool isDeviceHotplugEvent = false)
+    {
+        await _evalLock.WaitAsync(ct);
+        try
+        {
+            if (!_initialized)
+            {
+                Initialize(config);
+                return false;
+            }
+
+            if (_profileApplier.IsApplying)
+            {
+                return false;
+            }
+
+            var elapsedSinceApply = UtcNowProvider() - _profileApplier.LastAppliedUtc;
+            if (elapsedSinceApply < TimeSpan.FromMilliseconds(Math.Max(0, config.Settings.CooldownMs)))
+            {
+                return false;
+            }
+
+            var currentMonitors = _displayService.GetMonitors(includeModes: false);
+            if (MergeKnownMonitors(config, currentMonitors))
+            {
+                KnownMonitorsUpdated?.Invoke(this, EventArgs.Empty);
+            }
+
+            var currentPhysical = currentMonitors
+                .Where(m => m.IsAvailable)
+                .ToDictionary(m => m.MonitorId, m => m, StringComparer.OrdinalIgnoreCase);
+
+            var newlyConnected = currentPhysical.Values
+                .Where(m => !_knownPhysicalMonitors.ContainsKey(m.MonitorId))
+                .ToList();
+
+            var newlyDisconnected = _knownPhysicalMonitors.Values
+                .Where(m => !currentPhysical.ContainsKey(m.MonitorId))
+                .ToList();
+
+            bool physicalTopologyChanged = newlyConnected.Count > 0 || newlyDisconnected.Count > 0;
+
+            if (!physicalTopologyChanged && !isDeviceHotplugEvent)
+            {
+                return false;
+            }
+
+            // Update baseline immediately so subsequent events diff accurately
+            _knownPhysicalMonitors = currentPhysical;
+
+            foreach (var m in newlyConnected)
+            {
+                _logger.Log(ActivityLevel.Info, "Hardware", $"Pantalla encendida/conectada: {m.FriendlyName} ({m.OutputTechnology}).");
+            }
+
+            foreach (var m in newlyDisconnected)
+            {
+                _logger.Log(ActivityLevel.Info, "Hardware", $"Pantalla apagada/desconectada: {m.FriendlyName} ({m.OutputTechnology}).");
+            }
+
+            if (!config.Settings.AutomationEnabled)
+            {
+                if (physicalTopologyChanged)
+                {
+                    _logger.Log(ActivityLevel.Info, "Motor de Reglas", "Automatización pausada; cambios ignorados.");
+                }
+                return false;
+            }
+
+            if (physicalTopologyChanged)
+            {
+                var enabledRules = config.Rules
+                    .Where(r => r.IsEnabled)
+                    .OrderBy(r => r.Priority)
+                    .ToList();
+
+                // 1. Check if any currently active MonitorConnected rule should REVERT because its trigger monitor disconnected
+                foreach (var rule in enabledRules.Where(r =>
+                             r.TriggerEvent == RuleTriggerEvent.MonitorConnected &&
+                             _activeRuleRestores.ContainsKey(r.Id)))
+                {
+                    var disconnected = MonitorMatchResolver.FindMonitorForTarget(
+                        rule.TriggerMonitorId,
+                        rule.TriggerEdidManufactureId,
+                        rule.TriggerEdidProductCodeId,
+                        newlyDisconnected,
+                        allLiveContext: currentPhysical.Values.ToList());
+
+                    if (disconnected is null)
+                    {
+                        continue;
+                    }
+
+                    var snapshot = _activeRuleRestores[rule.Id];
+                    _activeRuleRestores.Remove(rule.Id);
+
+                    if (rule.RevertMode == RuleRevertMode.DoNothing)
+                    {
+                        _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+                            $"Regla '{rule.Name}' finalizada al apagarse '{disconnected.FriendlyName}' (sin revertir).");
+                        continue;
+                    }
+
+                    // Respect manual profile switch made by the user after this rule fired
+                    if (!string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId) &&
+                        !string.IsNullOrWhiteSpace(snapshot.AppliedProfileId) &&
+                        !string.Equals(_profileApplier.ActiveProfileId, snapshot.AppliedProfileId, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+                            $"Regla '{rule.Name}' finalizada al apagarse '{disconnected.FriendlyName}'; se mantiene el perfil elegido manualmente.");
+                        continue;
+                    }
+
+                    if (rule.DelayMs > 0)
+                    {
+                        await Task.Delay(rule.DelayMs, ct);
+                    }
+
+                    DisplayProfile? revertProfile = null;
+                    if (rule.RevertMode == RuleRevertMode.ApplySpecificProfile && !string.IsNullOrWhiteSpace(rule.RevertProfileId))
+                    {
+                        revertProfile = config.Profiles.FirstOrDefault(p => p.Id == rule.RevertProfileId);
+                    }
+                    else if (rule.RevertMode == RuleRevertMode.RestorePreviousProfile)
+                    {
+                        if (!string.IsNullOrWhiteSpace(snapshot.PreviousProfileId))
+                        {
+                            revertProfile = config.Profiles.FirstOrDefault(p => p.Id == snapshot.PreviousProfileId);
+                        }
+                        revertProfile ??= snapshot.CapturedProfile;
+                    }
+
+                    if (revertProfile is not null)
+                    {
+                        _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+                            $"Revirtiendo regla '{rule.Name}' → aplicando '{revertProfile.Name}'.");
+                        var revRes = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
+                        return revRes.Success;
+                    }
+                }
+
+                // 2. Check MonitorConnected trigger rules
+                foreach (var rule in enabledRules.Where(r => r.TriggerEvent == RuleTriggerEvent.MonitorConnected))
+                {
+                    var triggerMatch = MonitorMatchResolver.FindMonitorForTarget(
+                        rule.TriggerMonitorId,
+                        rule.TriggerEdidManufactureId,
+                        rule.TriggerEdidProductCodeId,
+                        newlyConnected,
+                        allLiveContext: currentPhysical.Values.ToList());
+
+                    if (triggerMatch is null) continue;
+
+                    var targetProfile = config.Profiles.FirstOrDefault(p => p.Id == rule.TargetProfileId);
+                    if (targetProfile is null)
+                    {
+                        _logger.Log(ActivityLevel.Warning, "Motor de Reglas",
+                            $"La regla '{rule.Name}' apunta a un perfil inexistente.");
+                        continue;
+                    }
+
+                    // Capture previous state before switching (excluding the newly connected monitor so rollback restores prior setup)
+                    string? previousProfileId = _profileApplier.ActiveProfileId;
+                    var currentAudio = _audioService.GetDefaultPlaybackDevice();
+                    var capturedBefore = _displayService.CaptureCurrentProfile(
+                        "Estado previo automático",
+                        currentAudio?.Id,
+                        currentAudio?.Name);
+
+                    // Ensure the trigger monitor itself is marked Disconnect on rollback if it wasn't active yet
+                    var capturedEntry = MonitorMatchResolver.FindEntryForMonitor(triggerMatch, capturedBefore.Monitors, [triggerMatch]);
+                    if (capturedEntry is not null)
+                    {
+                        capturedEntry.Action = MonitorAction.Disconnect;
+                        capturedEntry.IsPrimary = false;
+                    }
+
+                    if (rule.DelayMs > 0)
+                    {
+                        await Task.Delay(rule.DelayMs, ct);
+                    }
+
+                    _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+                        $"Regla '{rule.Name}' disparada por '{triggerMatch.FriendlyName}' → aplicando '{targetProfile.Name}'.");
+                    var applyRes = await _profileApplier.ApplyProfileAsync(targetProfile, wasAutomatic: true, ct);
+                    if (applyRes.Success)
+                    {
+                        _activeRuleRestores[rule.Id] = new PreviousStateSnapshot(previousProfileId, capturedBefore, targetProfile.Id);
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                // 3. Check standalone MonitorDisconnected trigger rules
+                foreach (var rule in enabledRules.Where(r => r.TriggerEvent == RuleTriggerEvent.MonitorDisconnected))
+                {
+                    var triggerMatch = MonitorMatchResolver.FindMonitorForTarget(
+                        rule.TriggerMonitorId,
+                        rule.TriggerEdidManufactureId,
+                        rule.TriggerEdidProductCodeId,
+                        newlyDisconnected,
+                        allLiveContext: currentPhysical.Values.ToList());
+
+                    if (triggerMatch is null) continue;
+
+                    var targetProfile = config.Profiles.FirstOrDefault(p => p.Id == rule.TargetProfileId);
+                    if (targetProfile is null) continue;
+
+                    if (rule.DelayMs > 0)
+                    {
+                        await Task.Delay(rule.DelayMs, ct);
+                    }
+
+                    _logger.Log(ActivityLevel.Info, "Motor de Reglas",
+                        $"Regla '{rule.Name}' disparada al desconectarse '{triggerMatch.FriendlyName}' → aplicando '{targetProfile.Name}'.");
+                    var applyRes = await _profileApplier.ApplyProfileAsync(targetProfile, wasAutomatic: true, ct);
+                    return applyRes.Success;
+                }
+            }
+
+            // 4. Ninguna regla automática se disparó: proteger el perfil activo para que
+            // conectar/desconectar o despertar otro monitor no altere el perfil puesto.
+            if (config.Settings.KeepActiveProfileOnHardwareChange)
+            {
+                return await TryPreserveActiveProfileAsync(config, currentMonitors, ct);
+            }
+
+            return false;
+        }
+        finally
+        {
+            _evalLock.Release();
+        }
+    }
+
+    private async Task<bool> TryPreserveActiveProfileAsync(
+        AppConfig config,
+        IReadOnlyList<MonitorInfo> currentMonitors,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId))
+        {
+            return false;
+        }
+
+        var activeProfile = config.Profiles.FirstOrDefault(p =>
+            string.Equals(p.Id, _profileApplier.ActiveProfileId, StringComparison.OrdinalIgnoreCase));
+
+        if (activeProfile is null)
+        {
+            return false;
+        }
+
+        if (!ProfileValidator.ValidateProfile(activeProfile).Success)
+        {
+            return false;
+        }
+
+        // Seguridad crítica: nunca intentar restaurar el perfil si NINGUNA de sus pantallas activas está disponible
+        // físicamente (ej. el usuario desenchufó su único monitor activo y Windows hizo respaldo a otro).
+        if (!ProfileValidator.HasAvailableEnabledMonitor(activeProfile, currentMonitors))
+        {
+            _logger.Log(ActivityLevel.Warning, "Protección de Perfil",
+                $"No se restauró '{activeProfile.Name}' porque ninguna de sus pantallas activas está conectada; se mantiene el respaldo de Windows para evitar pantalla negra.");
+            return false;
+        }
+
+        bool displayDiverged = ProfileValidator.HasDisplayTopologyDiverged(activeProfile, currentMonitors);
+        bool audioDiverged = HasAudioDiverged(activeProfile);
+
+        if (!displayDiverged && !audioDiverged)
+        {
+            return false;
+        }
+
+        var res = await _profileApplier.EnforceActiveProfileDisplayStateAsync(
+            activeProfile,
+            restoreDisplays: displayDiverged,
+            restoreAudio: audioDiverged,
+            ct);
+
+        return res.Success;
+    }
+
+    private bool HasAudioDiverged(DisplayProfile profile)
+    {
+        if (string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceId) &&
+            string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceName))
+        {
+            return false;
+        }
+
+        var currentAudio = _audioService.GetDefaultPlaybackDevice();
+        if (currentAudio is null)
+        {
+            return false;
+        }
+
+        bool matchesId = !string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceId) &&
+            string.Equals(currentAudio.Id, profile.DefaultAudioDeviceId, StringComparison.OrdinalIgnoreCase);
+
+        bool matchesName = !string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceName) &&
+            string.Equals(currentAudio.Name, profile.DefaultAudioDeviceName, StringComparison.OrdinalIgnoreCase);
+
+        if (matchesId || matchesName)
+        {
+            return false;
+        }
+
+        // Only restore audio if the target audio output is actually present right now
+        var availableDevices = _audioService.GetPlaybackDevices();
+        return availableDevices.Any(d =>
+            (!string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceId) &&
+             string.Equals(d.Id, profile.DefaultAudioDeviceId, StringComparison.OrdinalIgnoreCase)) ||
+            (!string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceName) &&
+             string.Equals(d.Name, profile.DefaultAudioDeviceName, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    public static bool MergeKnownMonitors(AppConfig config, IReadOnlyList<MonitorInfo> liveMonitors)
+    {
+        bool changed = false;
+        foreach (var live in liveMonitors)
+        {
+            if (string.IsNullOrWhiteSpace(live.MonitorId)) continue;
+
+            var existing = config.KnownMonitors.FirstOrDefault(k =>
+                string.Equals(k.MonitorId, live.MonitorId, StringComparison.OrdinalIgnoreCase));
+
+            if (existing is null)
+            {
+                config.KnownMonitors.Add(new KnownMonitorRecord
+                {
+                    MonitorId = live.MonitorId,
+                    FriendlyName = live.FriendlyName,
+                    EdidManufactureId = live.EdidManufactureId,
+                    EdidProductCodeId = live.EdidProductCodeId,
+                    OutputTechnology = live.OutputTechnology,
+                    LastSeenUtc = DateTimeOffset.UtcNow
+                });
+                changed = true;
+            }
+            else if (existing.FriendlyName != live.FriendlyName || existing.OutputTechnology != live.OutputTechnology)
+            {
+                existing.FriendlyName = live.FriendlyName;
+                existing.OutputTechnology = live.OutputTechnology;
+                existing.LastSeenUtc = DateTimeOffset.UtcNow;
+                changed = true;
+            }
+        }
+
+        return changed;
+    }
+}

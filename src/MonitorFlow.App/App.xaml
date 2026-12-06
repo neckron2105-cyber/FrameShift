@@ -1,0 +1,105 @@
+<Application
+    x:Class="MonitorFlow.App.App"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    RequestedTheme="Dark">
+    <Application.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+            </ResourceDictionary.MergedDictionaries>
+
+            <!-- Embedded Exo 2 Variable Font (all weights 100..900 natively in DirectWrite, zero faux-bold) -->
+            <FontFamily x:Key="Exo2Font">ms-appx:///Assets/Fonts/Exo2-Variable.ttf#Exo 2</FontFamily>
+            <FontFamily x:Key="ContentControlThemeFontFamily">ms-appx:///Assets/Fonts/Exo2-Variable.ttf#Exo 2</FontFamily>
+            <FontFamily x:Key="XamlAutoFontFamily">ms-appx:///Assets/Fonts/Exo2-Variable.ttf#Exo 2</FontFamily>
+
+            <Style TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource Exo2Font}" />
+            </Style>
+
+            <Style x:Key="TitleTextBlockStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource Exo2Font}" />
+                <Setter Property="FontSize" Value="28" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <Style x:Key="SubtitleTextBlockStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource Exo2Font}" />
+                <Setter Property="FontSize" Value="18" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <Style x:Key="BodyTextBlockStyle" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource Exo2Font}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="Normal" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <!-- Graphite Pro v2 / Studio Daylight Semantic Surface Ramp (updated live by ThemeService) -->
+            <SolidColorBrush x:Key="GraphiteBgBrush" Color="#0B0D11" />
+            <SolidColorBrush x:Key="GraphiteSurfaceBrush" Color="#12151C" />
+            <SolidColorBrush x:Key="GraphiteHeaderBrush" Color="#0E1117" />
+            <SolidColorBrush x:Key="GraphiteCardBrush" Color="#171B23" />
+            <SolidColorBrush x:Key="GraphiteRecessedBrush" Color="#101319" />
+            <SolidColorBrush x:Key="GraphiteBorderBrush" Color="#242A36" />
+            <SolidColorBrush x:Key="GraphiteSubtleBorderBrush" Color="#1C212B" />
+            <SolidColorBrush x:Key="GraphiteMutedTextBrush" Color="#8B94A6" />
+            <SolidColorBrush x:Key="GraphitePrimaryTextBrush" Color="#F3F4F6" />
+            <SolidColorBrush x:Key="GraphiteSecondaryTextBrush" Color="#B4BECE" />
+            <SolidColorBrush x:Key="GraphiteTertiaryTextBrush" Color="#6B768B" />
+            <SolidColorBrush x:Key="GraphiteStageHeaderBrush" Color="#0E1117" />
+            <SolidColorBrush x:Key="GraphiteGridLineBrush" Color="#151922" />
+            <SolidColorBrush x:Key="GraphiteToastBgBrush" Color="#F5181E29" />
+            <SolidColorBrush x:Key="GraphiteToastBorderBrush" Color="#2D3647" />
+
+            <!-- WinUI ContentDialog Graphite Pro / Studio Overrides -->
+            <SolidColorBrush x:Key="ContentDialogBackground" Color="#151921" />
+            <SolidColorBrush x:Key="ContentDialogTopOverlay" Color="#151921" />
+            <SolidColorBrush x:Key="ContentDialogBorderBrush" Color="#283040" />
+            <SolidColorBrush x:Key="ContentDialogSeparatorBorderBrush" Color="#1E2430" />
+
+            <!-- Dynamic Accent Brushes (updated live from Windows Wallpaper by DynamicAccentService) -->
+            <SolidColorBrush x:Key="DynamicAccentBrush" Color="#3B82F6" />
+            <SolidColorBrush x:Key="DynamicAccentHoverBrush" Color="#60A5FA" />
+            <SolidColorBrush x:Key="DynamicAccentPressedBrush" Color="#2563EB" />
+            <SolidColorBrush x:Key="DynamicAccentSoftBrush" Color="#283B82F6" />
+            <SolidColorBrush x:Key="DynamicAccentBorderBrush" Color="#9E3B82F6" />
+            <SolidColorBrush x:Key="DynamicAccentTextBrush" Color="#93C5FD" />
+            <SolidColorBrush x:Key="DynamicTextOnAccentBrush" Color="#F9FAFB" />
+
+            <!-- WinUI Dark Theme Surface Overrides -->
+            <SolidColorBrush x:Key="CardBackgroundFillColorDefaultBrush" Color="#171B23" />
+            <SolidColorBrush x:Key="CardStrokeColorDefaultBrush" Color="#242A36" />
+            <SolidColorBrush x:Key="LayerFillColorAltBrush" Color="#101319" />
+            <SolidColorBrush x:Key="DividerStrokeColorDefaultBrush" Color="#1D222C" />
+
+            <SolidColorBrush x:Key="NavigationViewDefaultPaneBackground" Color="#0E1117" />
+            <SolidColorBrush x:Key="NavigationViewContentBackground" Color="#12151C" />
+            <SolidColorBrush x:Key="NavigationViewContentGridBorderBrush" Color="#1D222C" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelected" Color="#1C212C" />
+            <SolidColorBrush x:Key="NavigationViewItemBackgroundSelectedPointerOver" Color="#232936" />
+            <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="#3B82F6" />
+
+            <!-- Dynamic Accent Buttons & ToggleSwitches -->
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#3B82F6" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#60A5FA" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#2563EB" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorPrimaryBrush" Color="#F9FAFB" />
+            <SolidColorBrush x:Key="TextOnAccentFillColorSecondaryBrush" Color="#F9FAFB" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#93C5FD" />
+
+            <SolidColorBrush x:Key="ToggleSwitchFillOn" Color="#3B82F6" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPointerOver" Color="#60A5FA" />
+            <SolidColorBrush x:Key="ToggleSwitchFillOnPressed" Color="#2563EB" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOn" Color="#F9FAFB" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPointerOver" Color="#F9FAFB" />
+            <SolidColorBrush x:Key="ToggleSwitchKnobFillOnPressed" Color="#F9FAFB" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOn" Color="#3B82F6" />
+            <SolidColorBrush x:Key="ToggleSwitchStrokeOnPointerOver" Color="#60A5FA" />
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>

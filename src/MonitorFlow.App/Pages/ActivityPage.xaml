@@ -1,0 +1,52 @@
+<Page
+    x:Class="MonitorFlow.App.Pages.ActivityPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <Grid Padding="28,20,28,24" RowSpacing="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="ActivityTitleText" Text="Registro de actividad" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock
+                    x:Name="ActivitySubtitleText"
+                    Text="Eventos de conexión/desconexión de monitores, reglas ejecutadas, cambios de HDR y audio."
+                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button Click="CheckNowButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="7">
+                        <Border x:Name="CheckNowIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                        <TextBlock x:Name="CheckNowBtnText" Text="Comprobar pantallas" />
+                    </StackPanel>
+                </Button>
+                <Button Click="ClearButton_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <FontIcon Glyph="&#xE74D;" FontSize="14" />
+                        <TextBlock x:Name="ClearLogsBtnText" Text="Limpiar" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Border
+            Grid.Row="1"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="12">
+            <ScrollViewer>
+                <StackPanel x:Name="LogListPanel" Spacing="6" />
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</Page>

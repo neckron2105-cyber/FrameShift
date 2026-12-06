@@ -1,0 +1,605 @@
+<Page
+    x:Class="MonitorFlow.App.Pages.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer
+        HorizontalScrollMode="Disabled"
+        HorizontalScrollBarVisibility="Disabled"
+        VerticalScrollBarVisibility="Auto">
+        <StackPanel Spacing="18" Padding="28,20,28,28">
+            <StackPanel Spacing="4">
+                <TextBlock x:Name="SettingsTitleText" Text="Configuración" Style="{StaticResource TitleTextBlockStyle}" />
+                <TextBlock
+                    x:Name="SettingsSubtitleText"
+                    Text="Apariencia, idioma, comportamiento en segundo plano, atajos y respaldo de perfiles."
+                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+            </StackPanel>
+
+            <!-- Appearance & Language Card -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="14">
+                    <TextBlock x:Name="AppearanceSectionText" Text="Apariencia e Idioma" FontWeight="SemiBold" FontSize="15" />
+
+                    <!-- Theme Mode (Dark / Light / System) -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="220" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ThemeIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="ThemeTitleText" Text="Tema de la aplicación" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="ThemeDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="ThemeModeCombo"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            SelectionChanged="ThemeModeCombo_SelectionChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Language (System / Spanish / English) -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="220" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Grid.Column="0" Glyph="&#xF2B7;" FontSize="18" VerticalAlignment="Center" Opacity="0.85" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="LanguageTitleText" Text="Idioma / Language" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="LanguageDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ComboBox
+                            x:Name="LanguageCombo"
+                            Grid.Column="2"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center"
+                            SelectionChanged="LanguageCombo_SelectionChanged" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Dynamic Wallpaper Accent Color -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border
+                            x:Name="WallpaperAccentSwatch"
+                            Grid.Column="0"
+                            Width="20"
+                            Height="20"
+                            CornerRadius="5"
+                            Background="{StaticResource DynamicAccentBrush}"
+                            BorderBrush="{StaticResource GraphiteBorderBrush}"
+                            BorderThickness="1"
+                            VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBlock x:Name="WallpaperAccentTitleText" Text="Color dinámico desde el fondo de pantalla" FontWeight="SemiBold" />
+                                <TextBlock
+                                    x:Name="WallpaperAccentHexText"
+                                    FontFamily="Consolas"
+                                    FontSize="11"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="WallpaperAccentDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="DynamicWallpaperAccentSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="DynamicWallpaperAccentSwitch_Toggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Displays, Windows & Quick Switcher -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="14">
+                    <TextBlock x:Name="DisplaysSectionText" Text="Pantallas, Ventanas y Selector Rápido" FontWeight="SemiBold" FontSize="15" />
+
+                    <!-- Protect Windows Display Settings -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ProtectIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="ProtectTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="ProtectDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="ProtectDisplaySettingsSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="SettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Keep Active Profile on Hardware Connect/Disconnect -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="KeepActiveIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="KeepActiveTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="KeepActiveDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="KeepActiveProfileSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="SettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Remember Window Positions per Profile (#3) -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="RememberWindowsIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="RememberWindowsTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="RememberWindowsDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="RememberWindowsSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="SettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Keyboard Shortcut for Floating Profile Switcher HUD -->
+                    <Grid ColumnSpacing="20" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="KeyboardIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="KeyboardHudTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="KeyboardHudDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center" HorizontalAlignment="Right">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <TextBox
+                                    x:Name="QuickSwitchHotkeyBox"
+                                    Width="180"
+                                    IsReadOnly="True"
+                                    GotFocus="QuickSwitchHotkeyBox_GotFocus"
+                                    LostFocus="QuickSwitchHotkeyBox_LostFocus"
+                                    PreviewKeyDown="QuickSwitchHotkeyBox_PreviewKeyDown" />
+                                <Button x:Name="ClearQuickHotkeyBtn" Content="Limpiar" Click="ClearQuickHotkeyButton_Click" />
+                            </StackPanel>
+                            <TextBlock
+                                x:Name="QuickSwitchHotkeyStatusText"
+                                FontSize="11"
+                                HorizontalAlignment="Right" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Controller Prompt Toggle -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="GamepadPromptIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="GamepadPromptTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="GamepadPromptDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="SettingsXInputSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="SettingsXInputSwitch_Toggled" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="12" RowSpacing="12" Padding="38,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox
+                            x:Name="SettingsXInputProfileCombo"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="SettingsXInputProfileCombo_SelectionChanged" />
+                        <ComboBox
+                            x:Name="SettingsGamepadShortcutCombo"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="SettingsXInputProfileCombo_SelectionChanged" />
+                        <Button
+                            Grid.Column="2"
+                            VerticalAlignment="Bottom"
+                            Click="TestXInputFromSettingsButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Border x:Name="TestPromptBtnIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TestPromptBtnText" Text="Probar aviso" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <CheckBox
+                        x:Name="IgnoreShortcutInGamesCheck"
+                        Margin="38,0,0,0"
+                        Checked="IgnoreShortcutInGamesCheck_Changed"
+                        Unchecked="IgnoreShortcutInGamesCheck_Changed" />
+                </StackPanel>
+            </Border>
+
+            <!-- Console Mode (Steam Big Picture / Xbox Game Mode) -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="14">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock
+                            x:Name="ConsoleSectionText"
+                            Grid.Column="0"
+                            Text="Modo Consola (Steam Big Picture y Xbox Game Mode)"
+                            FontWeight="SemiBold"
+                            FontSize="15"
+                            VerticalAlignment="Center" />
+                        <Button
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Click="TestConsoleHudButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Border x:Name="TestConsoleHudIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                                <TextBlock x:Name="TestConsoleHudBtnText" Text="Probar aviso consola" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <!-- Detect Steam Big Picture -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="DetectSteamIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="DetectSteamTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="DetectSteamDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="DetectSteamSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="ConsoleSettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Detect Xbox Game Mode / Xbox App -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="DetectXboxIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="DetectXboxTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="DetectXboxDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="DetectXboxSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="ConsoleSettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Console-style HUD Notifications -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ConsoleToastsIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="ConsoleToastsTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="ConsoleToastsDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="ConsoleToastsSwitch"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="ConsoleSettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <!-- Auto-switch Profile on Console Mode -->
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="ConsoleAutoSwitchIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="ConsoleAutoSwitchTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="ConsoleAutoSwitchDescText"
+                                FontSize="12"
+                                TextWrapping="Wrap"
+                                Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="ConsoleAutoSwitchToggle"
+                            Grid.Column="2"
+                            MinWidth="0"
+                            VerticalAlignment="Center"
+                            Toggled="ConsoleSettingChanged_Toggled" />
+                    </Grid>
+
+                    <Grid ColumnSpacing="12" Padding="38,0,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <ComboBox
+                            x:Name="ConsoleTargetProfileCombo"
+                            Grid.Column="0"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="ConsoleCombo_SelectionChanged" />
+                        <ComboBox
+                            x:Name="ConsoleRevertCombo"
+                            Grid.Column="1"
+                            HorizontalAlignment="Stretch"
+                            SelectionChanged="ConsoleCombo_SelectionChanged" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- System & Tray -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="14">
+                    <TextBlock x:Name="SystemSectionText" Text="Sistema y Bandeja" FontWeight="SemiBold" FontSize="15" />
+
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="StartWindowsIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="StartWindowsTitleText" FontWeight="SemiBold" />
+                            <TextBlock x:Name="StartWindowsDescText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="StartWithWindowsSwitch" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="StartWithWindowsSwitch_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <FontIcon Grid.Column="0" Glyph="&#xE921;" FontSize="18" VerticalAlignment="Center" Opacity="0.85" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="MinTrayTitleText" FontWeight="SemiBold" />
+                            <TextBlock x:Name="MinTrayDescText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="MinimizeToTraySwitch" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="SettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="NotifyIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="NotifyTitleText" FontWeight="SemiBold" />
+                            <TextBlock x:Name="NotifyDescText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="ShowNotificationsSwitch" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="SettingChanged_Toggled" />
+                    </Grid>
+
+                    <Border Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                    <Grid ColumnSpacing="20">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <Border x:Name="SoundsIconHost" Grid.Column="0" Width="20" Height="20" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="SoundsTitleText" FontWeight="SemiBold" />
+                            <TextBlock x:Name="SoundsDescText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                        </StackPanel>
+                        <ToggleSwitch x:Name="PlaySoundsSwitch" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="SettingChanged_Toggled" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- Detection timings -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="14">
+                    <StackPanel Spacing="2">
+                        <TextBlock x:Name="TimingsSectionText" FontWeight="SemiBold" FontSize="15" />
+                        <TextBlock x:Name="TimingsDescText" FontSize="12" TextWrapping="Wrap" Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                    </StackPanel>
+
+                    <Grid ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <NumberBox x:Name="DebounceBox" Grid.Column="0" SpinButtonPlacementMode="Compact" Minimum="300" Maximum="10000" SmallChange="250" />
+                        <NumberBox x:Name="CooldownBox" Grid.Column="1" SpinButtonPlacementMode="Compact" Minimum="1000" Maximum="15000" SmallChange="500" />
+                        <NumberBox x:Name="PollBox" Grid.Column="2" SpinButtonPlacementMode="Compact" Minimum="2" Maximum="30" SmallChange="1" />
+                    </Grid>
+
+                    <Button x:Name="SaveTimingsBtn" Style="{StaticResource AccentButtonStyle}" Click="SaveTimingsButton_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- Backup & Config path -->
+            <Border
+                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="10"
+                Padding="20,16">
+                <StackPanel Spacing="12">
+                    <TextBlock x:Name="ConfigSectionText" FontWeight="SemiBold" FontSize="15" />
+                    <Border
+                        Background="{ThemeResource LayerFillColorAltBrush}"
+                        CornerRadius="6"
+                        Padding="12,8">
+                        <TextBlock
+                            x:Name="ConfigPathText"
+                            FontFamily="Consolas"
+                            FontSize="12"
+                            TextWrapping="Wrap"
+                            IsTextSelectionEnabled="True"
+                            Foreground="{StaticResource GraphiteMutedTextBrush}" />
+                    </Border>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Click="OpenConfigFolderButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <Border x:Name="OpenFolderIconHost" Width="15" Height="15" VerticalAlignment="Center" />
+                                <TextBlock x:Name="OpenFolderBtnText" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="ExportButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xEDE1;" FontSize="14" />
+                                <TextBlock x:Name="ExportBtnText" />
+                            </StackPanel>
+                        </Button>
+                        <Button Click="ImportButton_Click">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon Glyph="&#xE8B5;" FontSize="14" />
+                                <TextBlock x:Name="ImportBtnText" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

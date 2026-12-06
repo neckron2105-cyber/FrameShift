@@ -1,0 +1,675 @@
+using MonitorFlow.Core.Models;
+
+namespace MonitorFlow.Core.Services;
+
+public sealed record XInputPromptRequest(
+    int ControllerSlot,
+    DisplayProfile TargetProfile,
+    int TimeoutSeconds,
+    bool AllowGamepadConfirm,
+    string? CustomHeader = null,
+    IReadOnlyList<DisplayProfile>? AvailableProfiles = null,
+    ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox);
+
+public sealed class SecondaryControllerConflictEventArgs : EventArgs
+{
+    public string SecondaryControllerName { get; }
+    public string SecondaryTargetProfileName { get; }
+    public string ActiveProfileName { get; }
+
+    public SecondaryControllerConflictEventArgs(
+        string secondaryControllerName,
+        string secondaryTargetProfileName,
+        string activeProfileName)
+    {
+        SecondaryControllerName = secondaryControllerName;
+        SecondaryTargetProfileName = secondaryTargetProfileName;
+        ActiveProfileName = activeProfileName;
+    }
+}
+
+/// <summary>
+/// Vigila conexión/desconexión de controles XInput y atajos rápidos desde el control
+/// (LB + RB + View/Back o doble toque rápido en Home) para alternar entre perfiles.
+/// </summary>
+public sealed class XInputCoordinator
+{
+    private const double HomeDoubleTapWindowMs = 500.0;
+    private const double HomePowerOffHoldMs = 1200.0;
+    private const double HomePowerOffGraceMs = 4500.0;
+    private const double ShortcutCooldownMs = 1200.0;
+
+    private readonly IXInputService _xInputService;
+    private readonly IDisplayService _displayService;
+    private readonly IAudioService _audioService;
+    private readonly ProfileApplier _profileApplier;
+    private readonly IActivityLogger _logger;
+    private readonly IGameDetectionService? _gameDetectionService;
+    private readonly IGamingModeService? _gamingModeService;
+    private readonly SemaphoreSlim _pollLock = new(1, 1);
+
+    public event EventHandler<string>? RevertBlockedDuringGame;
+    public event EventHandler<SecondaryControllerConflictEventArgs>? SecondaryControllerProfileIgnored;
+
+    private HashSet<int> _connectedSlots = [];
+    private Dictionary<string, ControllerDeviceInfo> _connectedControllers = new(StringComparer.OrdinalIgnoreCase);
+    private bool _initialized;
+    private bool _switchedByXInput;
+    private string? _lastAppliedXInputProfileId;
+    private string? _activeSessionAssignmentId;
+    private string? _previousProfileId;
+    private DisplayProfile? _previousCapturedSnapshot;
+    private bool _promptInFlight;
+
+    // Shortcut & Home power-off hold detection state
+    private bool _wasGuideDown;
+    private DateTimeOffset _guideDownSinceUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastGuidePowerOffHoldUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset _lastGuideTapUtc = DateTimeOffset.MinValue;
+    private bool _wasComboDown;
+    private DateTimeOffset _lastShortcutTriggeredUtc = DateTimeOffset.MinValue;
+
+    public Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
+    public bool IsSwitchedByXInput => _switchedByXInput;
+    public int ConnectedControllerCount => _connectedSlots.Count;
+    public bool IsPromptInFlight => _promptInFlight;
+
+    public XInputCoordinator(
+        IXInputService xInputService,
+        IDisplayService displayService,
+        IAudioService audioService,
+        ProfileApplier profileApplier,
+        IActivityLogger logger,
+        IGameDetectionService? gameDetectionService = null,
+        IGamingModeService? gamingModeService = null)
+    {
+        _xInputService = xInputService;
+        _displayService = displayService;
+        _audioService = audioService;
+        _profileApplier = profileApplier;
+        _logger = logger;
+        _gameDetectionService = gameDetectionService;
+        _gamingModeService = gamingModeService;
+    }
+
+    public void Initialize()
+    {
+        _connectedSlots = _xInputService.GetConnectedSlots().ToHashSet();
+        _connectedControllers = _xInputService.GetConnectedControllers()
+            .ToDictionary(c => c.DeviceId, c => c, StringComparer.OrdinalIgnoreCase);
+        _initialized = true;
+        int count = Math.Max(_connectedSlots.Count, _connectedControllers.Count);
+        if (count > 0)
+        {
+            _logger.Log(ActivityLevel.Info, "XInput",
+                $"Se detectaron {count} control(es) conectados al inicio.");
+        }
+    }
+
+    /// <summary>
+    /// Resuelve la asignación individual para un control (ID físico único primero, luego VID/PID si es exclusivo).
+    /// </summary>
+    public static ControllerProfileAssignment? FindAssignmentForController(
+        IReadOnlyList<ControllerProfileAssignment> assignments,
+        ControllerDeviceInfo device)
+    {
+        // 1. Exact hardware ID match (NonRoamableId / Bluetooth MAC / unique USB instance)
+        var exact = assignments.FirstOrDefault(a =>
+            a.IsEnabled &&
+            !string.IsNullOrWhiteSpace(a.ControllerId) &&
+            string.Equals(a.ControllerId, device.DeviceId, StringComparison.OrdinalIgnoreCase));
+        if (exact is not null) return exact;
+
+        // 2. Model fallback (VID + PID) only if there isn't a conflicting exact-ID rule for the same model
+        if (device.VendorId != 0 && device.ProductId != 0)
+        {
+            var sameModel = assignments.Where(a =>
+                a.IsEnabled &&
+                a.VendorId == device.VendorId &&
+                a.ProductId == device.ProductId).ToList();
+
+            if (sameModel.Count == 1 && !device.IsUniqueHardwareId)
+            {
+                return sameModel[0];
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Evalúa conexiones/desconexiones de controles XInput/PlayStation.
+    /// promptUserAsync devuelve el DisplayProfile seleccionado (o null si fue cancelado).
+    /// </summary>
+    public async Task<bool> PollAsync(
+        AppConfig config,
+        Func<XInputPromptRequest, CancellationToken, Task<DisplayProfile?>> promptUserAsync,
+        CancellationToken ct = default)
+    {
+        if (!await _pollLock.WaitAsync(0, ct))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!_initialized)
+            {
+                Initialize();
+                return false;
+            }
+
+            var now = UtcNowProvider();
+            var previousSlots = _connectedSlots;
+            var previousControllers = _connectedControllers;
+
+            var currentSlots = _xInputService.GetConnectedSlots().ToHashSet();
+            var currentControllers = _xInputService.GetConnectedControllers()
+                .ToDictionary(c => c.DeviceId, c => c, StringComparer.OrdinalIgnoreCase);
+
+            var newlyConnectedSlots = currentSlots.Where(s => !previousSlots.Contains(s)).OrderBy(s => s).ToList();
+            var newlyDisconnectedSlots = previousSlots.Where(s => !currentSlots.Contains(s)).OrderBy(s => s).ToList();
+
+            // Crucial disconnect-teardown guard:
+            // When powering off an Xbox controller (holding Home), WinRT RawGameController drops ~100-300ms BEFORE
+            // legacy xinput1_4.dll, causing GetConnectedControllers() to momentarily synthesize a fallback
+            // "XINPUT_SLOT_0" (IsUniqueHardwareId=false) for a slot that was ALREADY connected!
+            // Never treat a fallback controller whose slot was already connected as a newly connected device.
+            var newlyConnectedControllers = currentControllers.Values
+                .Where(c => !previousControllers.ContainsKey(c.DeviceId))
+                .Where(c => c.IsUniqueHardwareId || !previousSlots.Contains(c.Slot))
+                .ToList();
+
+            var newlyDisconnectedControllers = previousControllers.Values
+                .Where(c => !currentControllers.ContainsKey(c.DeviceId))
+                .ToList();
+
+            if (newlyConnectedSlots.Count == 0 &&
+                newlyDisconnectedSlots.Count == 0 &&
+                newlyConnectedControllers.Count == 0 &&
+                newlyDisconnectedControllers.Count == 0)
+            {
+                return false;
+            }
+
+            bool hadExistingControllers = previousSlots.Count > 0 || previousControllers.Count > 0;
+            bool guideLongHoldActive = (now - _lastGuidePowerOffHoldUtc).TotalMilliseconds < HomePowerOffGraceMs
+                || (_wasGuideDown && _guideDownSinceUtc != DateTimeOffset.MinValue && (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs);
+
+            _connectedSlots = currentSlots;
+            _connectedControllers = currentControllers;
+
+            if (newlyConnectedControllers.Count > 0)
+            {
+                foreach (var ctrl in newlyConnectedControllers)
+                {
+                    _logger.Log(ActivityLevel.Info, "Control", $"{ctrl.DisplayName} conectado.");
+                }
+            }
+            else if (newlyConnectedSlots.Count > 0)
+            {
+                foreach (int slot in newlyConnectedSlots)
+                {
+                    var style = _xInputService.GetControllerStyle(slot);
+                    string label = style == ControllerGlyphStyle.PlayStation ? "Control PlayStation" : $"Control XInput #{slot + 1}";
+                    _logger.Log(ActivityLevel.Info, "Control", $"{label} conectado.");
+                }
+            }
+
+            if (newlyDisconnectedControllers.Count > 0)
+            {
+                foreach (var ctrl in newlyDisconnectedControllers)
+                {
+                    _logger.Log(ActivityLevel.Info, "Control", $"{ctrl.DisplayName} desconectado.");
+                }
+            }
+            else if (newlyDisconnectedSlots.Count > 0)
+            {
+                foreach (int slot in newlyDisconnectedSlots)
+                {
+                    _logger.Log(ActivityLevel.Info, "Control", $"Control desconectado (puerto {slot + 1}).");
+                }
+            }
+
+            var trigger = config.XInputTrigger;
+            if (!config.Settings.AutomationEnabled || !trigger.IsEnabled)
+            {
+                return false;
+            }
+
+            // 1. Handle controller connection -> per-controller profile assignment first, then global fallback
+            // Skip any spurious reconnect bounce while the user is holding Home to power off the Xbox controller.
+            bool hasGenuineNewConnection = (newlyConnectedControllers.Count > 0 || newlyConnectedSlots.Count > 0)
+                && !guideLongHoldActive;
+
+            if (hasGenuineNewConnection && !_promptInFlight)
+            {
+                ControllerDeviceInfo? connectedDevice = newlyConnectedControllers.FirstOrDefault();
+                ControllerProfileAssignment? assignment = connectedDevice is not null
+                    ? FindAssignmentForController(trigger.ControllerAssignments, connectedDevice)
+                    : null;
+
+                string? targetProfileId = !string.IsNullOrWhiteSpace(assignment?.TargetProfileId)
+                    ? assignment.TargetProfileId
+                    : trigger.TargetProfileId;
+
+                var targetProfile = config.Profiles.FirstOrDefault(p => p.Id == targetProfileId);
+                if (targetProfile is null)
+                {
+                    _logger.Log(ActivityLevel.Warning, "XInput", "El disparador de control no tiene un perfil destino válido.");
+                    return false;
+                }
+
+                if (string.Equals(_profileApplier.ActiveProfileId, targetProfile.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                int triggerSlot = connectedDevice?.Slot ?? newlyConnectedSlots.FirstOrDefault();
+                var glyphStyle = connectedDevice?.GlyphStyle ?? _xInputService.GetControllerStyle(triggerSlot);
+                string controllerLabel = !string.IsNullOrWhiteSpace(assignment?.ControllerName)
+                    ? assignment.ControllerName
+                    : connectedDevice?.DisplayName
+                      ?? (glyphStyle == ControllerGlyphStyle.PlayStation
+                          ? "Control PlayStation"
+                          : $"Control XInput #{triggerSlot + 1}");
+
+                // Multi-controller conflict guard: if a first controller already applied profile X and is still connected,
+                // do NOT override it with profile Y when a second controller connects — keep X and emit a notice!
+                if (hadExistingControllers &&
+                    _switchedByXInput &&
+                    !string.IsNullOrWhiteSpace(_lastAppliedXInputProfileId) &&
+                    string.Equals(_profileApplier.ActiveProfileId, _lastAppliedXInputProfileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    string activeProfileName = config.Profiles
+                        .FirstOrDefault(p => string.Equals(p.Id, _lastAppliedXInputProfileId, StringComparison.OrdinalIgnoreCase))
+                        ?.Name ?? _lastAppliedXInputProfileId;
+
+                    _logger.Log(ActivityLevel.Info, "Control",
+                        $"'{controllerLabel}' conectado (perfil '{targetProfile.Name}'), pero se mantiene '{activeProfileName}' activo del primer control.");
+
+                    SecondaryControllerProfileIgnored?.Invoke(
+                        this,
+                        new SecondaryControllerConflictEventArgs(controllerLabel, targetProfile.Name, activeProfileName));
+                    return false;
+                }
+
+                bool askConfirmation = assignment is not null
+                    ? !assignment.AutoSwitchWithoutPrompt
+                    : trigger.AskConfirmation;
+
+                if (assignment is not null)
+                {
+                    _logger.Log(ActivityLevel.Info, "Control",
+                        assignment.AutoSwitchWithoutPrompt
+                            ? $"Perfil individual automático: '{controllerLabel}' → '{targetProfile.Name}'."
+                            : $"Perfil individual detectado: '{controllerLabel}' → '{targetProfile.Name}'.");
+                }
+
+                return await ExecutePromptAndApplyAsync(
+                    config,
+                    triggerSlot,
+                    targetProfile,
+                    askConfirmation: askConfirmation,
+                    customHeader: $"{controllerLabel} conectado",
+                    promptUserAsync,
+                    ct,
+                    overrideGlyphStyle: glyphStyle,
+                    sessionAssignmentId: assignment?.Id);
+            }
+
+            // 2. Handle all controllers disconnected -> per-controller or global revert (with mid-game battery-death safety guard!)
+            bool allDisconnected = currentSlots.Count == 0 && currentControllers.Count == 0;
+            if ((newlyDisconnectedSlots.Count > 0 || newlyDisconnectedControllers.Count > 0) && allDisconnected && _switchedByXInput)
+            {
+                var sessionAssignment = !string.IsNullOrWhiteSpace(_activeSessionAssignmentId)
+                    ? trigger.ControllerAssignments.FirstOrDefault(a => string.Equals(a.Id, _activeSessionAssignmentId, StringComparison.OrdinalIgnoreCase))
+                    : null;
+
+                bool shouldRevert = sessionAssignment is not null
+                    ? sessionAssignment.RevertMode != RuleRevertMode.DoNothing
+                    : trigger.RevertOnAllDisconnected;
+
+                if (!shouldRevert)
+                {
+                    _switchedByXInput = false;
+                    _lastAppliedXInputProfileId = null;
+                    _activeSessionAssignmentId = null;
+                    return false;
+                }
+
+                // Ownership check: if the user manually switched to another profile after the controller connected,
+                // respect their manual choice and do NOT revert it when the controller disconnects.
+                if (!string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId) &&
+                    !string.IsNullOrWhiteSpace(_lastAppliedXInputProfileId) &&
+                    !string.Equals(_profileApplier.ActiveProfileId, _lastAppliedXInputProfileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    _switchedByXInput = false;
+                    _lastAppliedXInputProfileId = null;
+                    _activeSessionAssignmentId = null;
+                    _logger.Log(ActivityLevel.Info, "Control",
+                        "Controles desconectados; se mantiene el perfil actual elegido manualmente.");
+                    return false;
+                }
+
+                // Safety guard: if controller dies / disconnects during a fullscreen game or active console view,
+                // NEVER yank the user's displays away mid-game! Keep _switchedByXInput = true so if they plug in
+                // a cable and later disconnect cleanly on the desktop, revert still works normally.
+                bool inFullscreenGame = _gameDetectionService?.IsGameInForeground() == true;
+                bool inConsoleView = _gamingModeService is not null &&
+                    _gamingModeService.DetectActiveConsoleView(
+                        config.GamingMode.DetectSteamBigPicture,
+                        config.GamingMode.DetectXboxGameMode) != ActiveConsoleView.None;
+
+                if (trigger.ProtectRevertInGames && (inFullscreenGame || inConsoleView))
+                {
+                    string reason = inFullscreenGame
+                        ? "Control desconectado durante un juego (posible descarga): perfil de pantalla mantenido por seguridad."
+                        : "Control desconectado en vista consola: perfil de pantalla mantenido por seguridad.";
+                    _logger.Log(ActivityLevel.Warning, "Control", reason);
+                    RevertBlockedDuringGame?.Invoke(this, reason);
+                    return false;
+                }
+
+                _switchedByXInput = false;
+                string? appliedId = _lastAppliedXInputProfileId ?? trigger.TargetProfileId;
+                _lastAppliedXInputProfileId = null;
+                _activeSessionAssignmentId = null;
+
+                DisplayProfile? revertProfile = null;
+                if (sessionAssignment is not null)
+                {
+                    if (sessionAssignment.RevertMode == RuleRevertMode.ApplySpecificProfile &&
+                        !string.IsNullOrWhiteSpace(sessionAssignment.RevertProfileId))
+                    {
+                        revertProfile = config.Profiles.FirstOrDefault(p =>
+                            string.Equals(p.Id, sessionAssignment.RevertProfileId, StringComparison.OrdinalIgnoreCase));
+                    }
+                    else
+                    {
+                        if (!string.IsNullOrWhiteSpace(_previousProfileId) &&
+                            !string.Equals(_previousProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            revertProfile = config.Profiles.FirstOrDefault(p =>
+                                string.Equals(p.Id, _previousProfileId, StringComparison.OrdinalIgnoreCase));
+                        }
+                        revertProfile ??= ResolveAlternateProfile(config, appliedId);
+                        revertProfile ??= _previousCapturedSnapshot;
+                    }
+                }
+                else
+                {
+                    revertProfile = ResolveAlternateProfile(config, appliedId);
+                }
+
+                revertProfile ??= _previousCapturedSnapshot;
+                if (revertProfile is not null)
+                {
+                    _logger.Log(ActivityLevel.Info, "XInput",
+                        $"Controles desconectados → restaurando '{revertProfile.Name}'.");
+                    await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
+                    return true;
+                }
+            }
+
+            return false;
+        }
+        finally
+        {
+            _pollLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// Vigila atajos rápidos desde el control (LB + RB + View/Back o doble toque rápido en Home)
+    /// para alternar entre perfiles fuera de juegos.
+    /// </summary>
+    public async Task<bool> PollShortcutAsync(
+        AppConfig config,
+        Func<XInputPromptRequest, CancellationToken, Task<DisplayProfile?>> promptUserAsync,
+        CancellationToken ct = default)
+    {
+        var trigger = config.XInputTrigger;
+        var now = UtcNowProvider();
+        var buttons = _connectedSlots.Count > 0 ? _xInputService.GetAnyPressedButtons() : XInputButtons.None;
+
+        // Always track long-holding the Xbox/PS Home button (~6s turns off the controller) so we never mistake
+        // Bluetooth/HID power-off teardown flaps for a new connection or a double-tap shortcut!
+        bool guideDownNow = buttons.HasFlag(XInputButtons.Guide);
+        if (guideDownNow)
+        {
+            if (!_wasGuideDown)
+            {
+                _guideDownSinceUtc = now;
+            }
+            else if (_guideDownSinceUtc != DateTimeOffset.MinValue &&
+                     (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
+            {
+                _lastGuidePowerOffHoldUtc = now;
+            }
+        }
+        else if (_wasGuideDown)
+        {
+            if (_guideDownSinceUtc != DateTimeOffset.MinValue &&
+                (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
+            {
+                _lastGuidePowerOffHoldUtc = now;
+            }
+            _guideDownSinceUtc = DateTimeOffset.MinValue;
+        }
+
+        if (!config.Settings.AutomationEnabled ||
+            trigger.QuickSwitchShortcut == GamepadShortcutMode.Disabled ||
+            _promptInFlight ||
+            _profileApplier.IsApplying ||
+            _connectedSlots.Count == 0)
+        {
+            _wasGuideDown = guideDownNow;
+            _wasComboDown = false;
+            return false;
+        }
+
+        bool triggered = false;
+        string shortcutLabel = string.Empty;
+
+        if (trigger.QuickSwitchShortcut == GamepadShortcutMode.DoubleTapHome)
+        {
+            if (guideDownNow && !_wasGuideDown)
+            {
+                bool recentlyHeldPowerOff = (now - _lastGuidePowerOffHoldUtc).TotalMilliseconds < HomePowerOffGraceMs;
+                double gapMs = (now - _lastGuideTapUtc).TotalMilliseconds;
+                if (!recentlyHeldPowerOff && gapMs > 40 && gapMs <= HomeDoubleTapWindowMs)
+                {
+                    triggered = true;
+                    shortcutLabel = "Doble toque Home";
+                    _lastGuideTapUtc = DateTimeOffset.MinValue;
+                }
+                else
+                {
+                    _lastGuideTapUtc = now;
+                }
+            }
+        }
+        _wasGuideDown = guideDownNow;
+
+        if (trigger.QuickSwitchShortcut == GamepadShortcutMode.LbRbBackCombo)
+        {
+            bool comboDown =
+                buttons.HasFlag(XInputButtons.LeftShoulder) &&
+                buttons.HasFlag(XInputButtons.RightShoulder) &&
+                buttons.HasFlag(XInputButtons.Back);
+
+            if (comboDown && !_wasComboDown)
+            {
+                triggered = true;
+                shortcutLabel = "Atajo LB + RB + View";
+            }
+            _wasComboDown = comboDown;
+        }
+
+        if (!triggered)
+        {
+            return false;
+        }
+
+        if ((now - _lastShortcutTriggeredUtc).TotalMilliseconds < ShortcutCooldownMs)
+        {
+            return false;
+        }
+
+        if (trigger.IgnoreShortcutInGames && _gameDetectionService?.IsGameInForeground() == true)
+        {
+            return false;
+        }
+
+        if (!await _pollLock.WaitAsync(0, ct))
+        {
+            return false;
+        }
+
+        try
+        {
+            _lastShortcutTriggeredUtc = now;
+
+            DisplayProfile? nextProfile = PickToggleDestinationProfile(config);
+            if (nextProfile is null)
+            {
+                return false;
+            }
+
+            _logger.Log(ActivityLevel.Info, "XInput",
+                $"{shortcutLabel} detectado → ofreciendo cambiar a '{nextProfile.Name}'.");
+
+            int slot = _connectedSlots.OrderBy(s => s).FirstOrDefault();
+            return await ExecutePromptAndApplyAsync(
+                config,
+                slot,
+                nextProfile,
+                askConfirmation: true,
+                customHeader: shortcutLabel,
+                promptUserAsync,
+                ct);
+        }
+        finally
+        {
+            _pollLock.Release();
+        }
+    }
+
+    private DisplayProfile? PickToggleDestinationProfile(AppConfig config)
+    {
+        var trigger = config.XInputTrigger;
+        var tvProfile = config.Profiles.FirstOrDefault(p => p.Id == trigger.TargetProfileId)
+            ?? config.Profiles.FirstOrDefault();
+
+        if (tvProfile is null) return null;
+
+        bool currentlyOnTarget =
+            string.Equals(_profileApplier.ActiveProfileId, tvProfile.Id, StringComparison.OrdinalIgnoreCase) ||
+            IsProfileCurrentlyMatchingLiveMonitors(tvProfile);
+
+        if (currentlyOnTarget)
+        {
+            return ResolveAlternateProfile(config, tvProfile.Id) ?? _previousCapturedSnapshot;
+        }
+
+        return tvProfile;
+    }
+
+    private DisplayProfile? ResolveAlternateProfile(AppConfig config, string? excludeProfileId)
+    {
+        var trigger = config.XInputTrigger;
+        if (!string.IsNullOrWhiteSpace(trigger.RevertProfileId))
+        {
+            var explicitRevert = config.Profiles.FirstOrDefault(p => p.Id == trigger.RevertProfileId);
+            if (explicitRevert is not null && !string.Equals(explicitRevert.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                return explicitRevert;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_previousProfileId) &&
+            !string.Equals(_previousProfileId, excludeProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            var prev = config.Profiles.FirstOrDefault(p => p.Id == _previousProfileId);
+            if (prev is not null) return prev;
+        }
+
+        return config.Profiles.FirstOrDefault(p => !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsProfileCurrentlyMatchingLiveMonitors(DisplayProfile profile)
+    {
+        var enabledEntries = profile.Monitors.Where(m => m.Action == MonitorAction.Enable).ToList();
+        if (enabledEntries.Count == 0) return false;
+
+        var liveActive = _displayService.GetMonitors(includeModes: false).Where(m => m.IsActive).ToList();
+        if (liveActive.Count != enabledEntries.Count) return false;
+
+        return enabledEntries.All(e => MonitorMatchResolver.FindMonitorForEntry(e, liveActive, profile.Monitors) is not null);
+    }
+
+    private async Task<bool> ExecutePromptAndApplyAsync(
+        AppConfig config,
+        int slot,
+        DisplayProfile initialProfile,
+        bool askConfirmation,
+        string customHeader,
+        Func<XInputPromptRequest, CancellationToken, Task<DisplayProfile?>> promptUserAsync,
+        CancellationToken ct,
+        ControllerGlyphStyle? overrideGlyphStyle = null,
+        string? sessionAssignmentId = null)
+    {
+        var trigger = config.XInputTrigger;
+        DisplayProfile? chosenProfile = initialProfile;
+
+        if (askConfirmation)
+        {
+            _promptInFlight = true;
+            try
+            {
+                var request = new XInputPromptRequest(
+                    ControllerSlot: slot,
+                    TargetProfile: initialProfile,
+                    TimeoutSeconds: Math.Clamp(trigger.PromptTimeoutSeconds, 5, 60),
+                    AllowGamepadConfirm: trigger.AllowGamepadConfirm,
+                    CustomHeader: customHeader,
+                    AvailableProfiles: config.Profiles.ToList(),
+                    GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot));
+
+                chosenProfile = await promptUserAsync(request, ct);
+            }
+            finally
+            {
+                _promptInFlight = false;
+                _lastShortcutTriggeredUtc = UtcNowProvider();
+            }
+        }
+
+        if (chosenProfile is null)
+        {
+            _logger.Log(ActivityLevel.Info, "XInput",
+                $"Cambio de perfil cancelado por el usuario.");
+            return false;
+        }
+
+        var currentAudio = _audioService.GetDefaultPlaybackDevice();
+        _previousProfileId = _profileApplier.ActiveProfileId;
+        _previousCapturedSnapshot = _displayService.CaptureCurrentProfile(
+            "Estado previo (XInput)",
+            currentAudio?.Id,
+            currentAudio?.Name,
+            includeModeAndHdrOverrides: false);
+
+        var res = await _profileApplier.ApplyProfileAsync(chosenProfile, wasAutomatic: true, ct);
+        if (res.Success)
+        {
+            _switchedByXInput = string.Equals(chosenProfile.Id, initialProfile.Id, StringComparison.OrdinalIgnoreCase);
+            _lastAppliedXInputProfileId = chosenProfile.Id;
+            _activeSessionAssignmentId = _switchedByXInput ? sessionAssignmentId : null;
+            return true;
+        }
+
+        return false;
+    }
+}

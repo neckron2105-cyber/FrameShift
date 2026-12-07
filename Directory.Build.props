@@ -1,0 +1,7 @@
+<Project>
+  <PropertyGroup>
+    <!-- .NET 10 Microsoft.SourceLink.GitHub currently rejects 64-character SHA-256 Git commit hashes -->
+    <EnableSourceLink>false</EnableSourceLink>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+  </PropertyGroup>
+</Project>

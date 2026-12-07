@@ -7,92 +7,154 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.0)'
+        description: 'Dry-run build version tag (e.g. v1.0.0 — does not publish a GitHub Release)'
         required: true
         default: 'v1.0.0'
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  build-and-release:
+  build-and-verify:
     runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      zip_name: ${{ steps.package.outputs.zip_name }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repository and verify main ancestry
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          git clone --depth 1 --no-checkout "https://x-access-token:${env:GH_TOKEN}@github.com/${{ github.repository }}.git" .
-          git fetch --depth 1 origin "${{ github.sha }}"
-          git checkout --detach FETCH_HEAD
-          git remote set-url origin "https://github.com/${{ github.repository }}.git"
+          $ErrorActionPreference = 'Stop'
+          git clone --no-checkout "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:REPO).git" .
+          git fetch origin $env:TARGET_SHA
+          git fetch origin +refs/heads/main:refs/remotes/origin/main
+          git checkout --detach $env:TARGET_SHA
+
+          if ($env:EVENT_NAME -eq 'push') {
+            git merge-base --is-ancestor $env:TARGET_SHA refs/remotes/origin/main
+            if ($LASTEXITCODE -ne 0) {
+              Write-Error "Release tag commit $($env:TARGET_SHA) is not an ancestor of origin/main. Aborting release."
+              exit 1
+            }
+          }
+
+          git remote set-url origin "https://github.com/$($env:REPO).git"
+
+      - name: Validate release tag and version
+        id: version
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:INPUT_TAG } else { $env:REF_NAME }
+          if ($tag -notmatch '^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "Invalid release tag '$tag'. Expected SemVer format vX.Y.Z or vX.Y.Z-prerelease."
+            exit 1
+          }
+          $cleanVersion = $tag.TrimStart('v')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$cleanVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Setup .NET 10
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '10.0.x'
 
-      - name: Resolve version
-        id: version
-        shell: pwsh
-        run: |
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $tag = "${{ github.event.inputs.tag }}"
-          } else {
-            $tag = "${{ github.ref_name }}"
-          }
-          $cleanVersion = $tag.TrimStart('v')
-          echo "tag=$tag" >> $env:GITHUB_OUTPUT
-          echo "version=$cleanVersion" >> $env:GITHUB_OUTPUT
-
       - name: Run unit tests
+        shell: pwsh
         run: dotnet test tests/MonitorFlow.Core.Tests/MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
 
       - name: Publish self-contained win-x64 portable app
-        run: >
-          dotnet publish src/MonitorFlow.App/MonitorFlow.App.csproj
-          -c Release
-          -r win-x64
-          -p:Platform=x64
-          -p:SelfContained=true
-          -p:Version=${{ steps.version.outputs.version }}
-          -o publish/FrameShift
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish src/MonitorFlow.App/MonitorFlow.App.csproj `
+            -c Release `
+            -r win-x64 `
+            -p:Platform=x64 `
+            -p:SelfContained=true `
+            -p:Version=$($env:BUILD_VERSION) `
+            -o publish/FrameShift
 
       - name: Package portable ZIP and SHA-256 checksum
+        id: package
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $tag = "${{ steps.version.outputs.tag }}"
+          $ErrorActionPreference = 'Stop'
           Copy-Item LICENSE publish/FrameShift/LICENSE
           Copy-Item THIRD_PARTY_NOTICES.md publish/FrameShift/THIRD_PARTY_NOTICES.md
 
           New-Item -ItemType Directory -Force release-artifacts | Out-Null
-          $zipName = "FrameShift-$tag-win-x64.zip"
-          $zipPath = "release-artifacts/$zipName"
+          $zipName = "FrameShift-$($env:RELEASE_TAG)-win-x64.zip"
+          $zipPath = Join-Path "release-artifacts" $zipName
           Compress-Archive -Path "publish/FrameShift/*" -DestinationPath $zipPath -Force
 
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zipName" | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
+          "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
-      - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+      - name: Upload verified build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: FrameShift-${{ steps.version.outputs.tag }}-win-x64
+          name: release-artifacts
           path: release-artifacts/*
+          if-no-files-found: error
+          retention-days: 14
 
-      - name: Create or update GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+  publish-release:
+    needs: build-and-verify
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-artifacts
+          path: release-artifacts
+
+      - name: Verify SHA-256 integrity before publishing
+        shell: pwsh
+        env:
+          ZIP_NAME: ${{ needs.build-and-verify.outputs.zip_name }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zipPath = Join-Path "release-artifacts" $env:ZIP_NAME
+          $expected = (Get-Content "release-artifacts/SHA256SUMS.txt" -Raw).Trim().Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
+          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) {
+            Write-Error "SHA-256 mismatch before release! Expected $expected, got $actual."
+            exit 1
+          }
+
+      - name: Create GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build-and-verify.outputs.tag }}
+          ZIP_NAME: ${{ needs.build-and-verify.outputs.zip_name }}
         run: |
-          $tag = "${{ steps.version.outputs.tag }}"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag release-artifacts/* --clobber
-          } else {
-            gh release create $tag release-artifacts/* `
-              --title "FrameShift $tag" `
-              --generate-notes
-          }
+          $ErrorActionPreference = 'Stop'
+          $zipPath = Join-Path "release-artifacts" $env:ZIP_NAME
+          gh release create $env:RELEASE_TAG $zipPath "release-artifacts/SHA256SUMS.txt" `
+            --repo $env:REPO `
+            --title "FrameShift $($env:RELEASE_TAG)" `
+            --generate-notes

@@ -82,9 +82,13 @@
 ### Note on Windows SmartScreen
 Because `FrameShift.exe` is an open-source build without a paid code-signing certificate, Windows Defender SmartScreen may display *"Windows protected your PC"* the first time you launch it.
 - Click **More info → Run anyway** if you choose to run the prebuilt release.
-- Every official release is built transparently by [**GitHub Actions**](.github/workflows/release.yml) directly from this repository and published alongside `SHA256SUMS.txt` so you can verify the ZIP integrity before extracting:
+- Every official release is built transparently by [**GitHub Actions**](.github/workflows/release.yml) directly from a verified commit on `main` and published alongside `SHA256SUMS.txt`. You can verify both the SHA-256 checksum and (for immutable releases) the GitHub release attestation before extracting:
   ```powershell
+  # Verify SHA-256 checksum against SHA256SUMS.txt
   Get-FileHash .\FrameShift-v1.0.0-win-x64.zip -Algorithm SHA256
+
+  # Verify GitHub release asset provenance (requires GitHub CLI)
+  gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
 - You can also audit and build the app yourself from source using the steps below.
 
@@ -136,7 +140,8 @@ Then launch `dist\FrameShift.exe` (or double-click `Abrir-FrameShift.bat`).
 
 ---
 
-## License & Third-Party Notices
+## License, Security & Third-Party Notices
 
 FrameShift is licensed under the [**MIT License**](LICENSE).  
+To report a security issue privately, see [**SECURITY.md**](SECURITY.md).  
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party library and font attributions (including **Exo 2** under SIL OFL 1.1).

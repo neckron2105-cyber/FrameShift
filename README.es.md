@@ -82,9 +82,13 @@
 ### Aviso sobre Windows SmartScreen
 Al ser un proyecto de código abierto sin certificado de firma digital de pago, Windows Defender SmartScreen puede mostrar *"Windows protegió su PC"* la primera vez que lo ejecutes.
 - Haz clic en **Más información → Ejecutar de todas formas** si deseas usar la versión precompilada.
-- Cada lanzamiento oficial se compila automáticamente mediante [**GitHub Actions**](.github/workflows/release.yml) directamente desde este código fuente e incluye `SHA256SUMS.txt` para verificar la integridad del `.zip`:
+- Cada lanzamiento oficial se compila automáticamente mediante [**GitHub Actions**](.github/workflows/release.yml) directamente desde un commit verificado de `main` e incluye `SHA256SUMS.txt`. Puedes comprobar tanto el hash SHA-256 como (en releases inmutables) la atestación verificable de GitHub antes de descomprimir:
   ```powershell
+  # Verificar hash SHA-256 contra SHA256SUMS.txt
   Get-FileHash .\FrameShift-v1.0.0-win-x64.zip -Algorithm SHA256
+
+  # Verificar atestación del archivo del release (requiere GitHub CLI)
+  gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
 - También puedes revisar el código y compilarlo tú mismo siguiendo las instrucciones de abajo.
 
@@ -136,7 +140,8 @@ Luego ejecuta `dist\FrameShift.exe` (o haz doble clic en `Abrir-FrameShift.bat`)
 
 ---
 
-## Licencia y avisos de terceros
+## Licencia, seguridad y avisos de terceros
 
 FrameShift se distribuye bajo la [**Licencia MIT**](LICENSE).  
+Para reportar una vulnerabilidad de forma privada, consulta [**SECURITY.md**](SECURITY.md).  
 Consulta [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) para los créditos y licencias de bibliotecas y fuentes de terceros (incluida **Exo 2** bajo SIL OFL 1.1).

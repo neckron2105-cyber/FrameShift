@@ -127,6 +127,8 @@ public sealed class ConfigStore : IConfigStore
         File.WriteAllText(destinationPath, json);
     }
 
+    public int LastImportedDisabledAppActionCount { get; private set; }
+
     public AppConfig ImportFrom(string sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
@@ -147,9 +149,39 @@ public sealed class ConfigStore : IConfigStore
 
         ValidateImportedConfig(imported);
 
+        // Security: disable all imported launch/close app actions until the user explicitly reviews & enables them
+        LastImportedDisabledAppActionCount = DisableAllAppActions(imported!);
+
         // Save only after full validation succeeds (preserves .bak of previous valid config)
         Save(imported!);
         return imported!;
+    }
+
+    public static int DisableAllAppActions(AppConfig config)
+    {
+        int disabledCount = 0;
+        foreach (var profile in config.Profiles)
+        {
+            foreach (var launch in profile.AppsToLaunch)
+            {
+                if (launch.Enabled)
+                {
+                    launch.Enabled = false;
+                    disabledCount++;
+                }
+            }
+
+            foreach (var close in profile.AppsToClose)
+            {
+                if (close.Enabled)
+                {
+                    close.Enabled = false;
+                    disabledCount++;
+                }
+            }
+        }
+
+        return disabledCount;
     }
 
     public static void ValidateImportedConfig(AppConfig? config)
@@ -226,6 +258,16 @@ public sealed class ConfigStore : IConfigStore
             if (profile.Monitors is null || profile.Monitors.Any(m => m is null))
             {
                 throw new InvalidDataException($"El perfil '{profile.Name}' contiene entradas de monitor nulas.");
+            }
+
+            if (profile.AppsToLaunch is null || profile.AppsToLaunch.Any(a => a is null))
+            {
+                throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de apertura nulas.");
+            }
+
+            if (profile.AppsToClose is null || profile.AppsToClose.Any(a => a is null))
+            {
+                throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de cierre nulas.");
             }
 
             if (profile.AppsToLaunch is null || profile.AppsToLaunch.Any(a => a is null) ||

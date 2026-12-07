@@ -7,9 +7,9 @@
     <RootNamespace>MonitorFlow.App</RootNamespace>
     <AssemblyName>FrameShift</AssemblyName>
     <Product>FrameShift</Product>
-    <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.0.1</Version>
+    <AssemblyVersion>1.0.1.0</AssemblyVersion>
+    <FileVersion>1.0.1.0</FileVersion>
     <Authors>neckron2105-cyber</Authors>
     <Company>FrameShift</Company>
     <Description>Native Windows 11 multi-monitor, living-room TV, audio, HDR, console mode, and gamepad profile manager.</Description>

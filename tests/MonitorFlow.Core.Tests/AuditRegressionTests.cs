@@ -10,10 +10,21 @@ public sealed class AuditRegressionTests
     private sealed class StubDisplayService : IDisplayService
     {
         public List<MonitorInfo> Monitors { get; set; } = [];
+        public bool ShouldFailApply { get; set; }
+        public bool? LastCaptureIncludeOverrides { get; private set; }
+        public IReadOnlyList<MonitorProfileEntry>? LastAppliedEntries { get; private set; }
+        public int? LastAppliedDpiScale { get; private set; }
+
         public IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true) => Monitors;
 
         public OperationResult ApplyDisplayConfiguration(IReadOnlyList<MonitorProfileEntry> entries)
         {
+            LastAppliedEntries = entries.ToList();
+            if (ShouldFailApply)
+            {
+                return new OperationResult(false, "Simulated display failure");
+            }
+
             var available = Monitors.Where(m => m.IsAvailable).ToList();
             foreach (var m in available)
             {
@@ -21,16 +32,31 @@ public sealed class AuditRegressionTests
                 if (match is null || match.Action == MonitorAction.Ignore) continue;
                 m.IsActive = match.Action == MonitorAction.Enable;
                 m.IsPrimary = m.IsActive && match.IsPrimary;
+                if (m.IsActive && match.OverrideDisplaySettings)
+                {
+                    if (match.Width is > 0) m.Width = match.Width.Value;
+                    if (match.Height is > 0) m.Height = match.Height.Value;
+                    if (match.RefreshRateHz is > 0) m.RefreshRateHz = match.RefreshRateHz.Value;
+                }
             }
             return new OperationResult(true, "OK");
         }
 
-        public OperationResult SetDpiScale(MonitorInfo monitor, int scalePercent) => new(true, "OK");
+        public OperationResult SetDpiScale(MonitorInfo monitor, int scalePercent)
+        {
+            LastAppliedDpiScale = scalePercent;
+            monitor.DpiScalePercent = scalePercent;
+            return new OperationResult(true, "OK");
+        }
 
-        public DisplayProfile CaptureCurrentProfile(string name, string? audioId = null, string? audioName = null, bool includeOverrides = false) =>
-            new()
+        public DisplayProfile CaptureCurrentProfile(string name, string? audioId = null, string? audioName = null, bool includeOverrides = false)
+        {
+            LastCaptureIncludeOverrides = includeOverrides;
+            return new DisplayProfile
             {
                 Name = name,
+                DefaultAudioDeviceId = audioId,
+                DefaultAudioDeviceName = audioName,
                 Monitors = Monitors.Select(m => new MonitorProfileEntry
                 {
                     MonitorId = m.MonitorId,
@@ -38,15 +64,30 @@ public sealed class AuditRegressionTests
                     EdidManufactureId = m.EdidManufactureId,
                     EdidProductCodeId = m.EdidProductCodeId,
                     Action = m.IsActive ? MonitorAction.Enable : MonitorAction.Disconnect,
-                    IsPrimary = m.IsPrimary
+                    IsPrimary = m.IsPrimary,
+                    OverrideDisplaySettings = includeOverrides && m.IsActive,
+                    Width = includeOverrides && m.Width > 0 ? m.Width : null,
+                    Height = includeOverrides && m.Height > 0 ? m.Height : null,
+                    RefreshRateHz = includeOverrides && m.RefreshRateHz > 0 ? m.RefreshRateHz : null,
+                    DpiScalePercent = includeOverrides && m.IsActive ? m.DpiScalePercent : null,
+                    HdrState = includeOverrides && m.HdrSupported
+                        ? (m.HdrEnabled ? HdrAction.Enable : HdrAction.Disable)
+                        : HdrAction.Ignore
                 }).ToList()
             };
+        }
     }
 
     private sealed class StubHdr : IHdrService
     {
+        public bool? LastSetHdrEnable { get; private set; }
         public (bool Supported, bool Enabled) GetHdrStatus(uint low, int high, uint targetId) => (true, false);
-        public OperationResult SetHdrState(MonitorInfo monitor, bool enable) => new(true, "OK");
+        public OperationResult SetHdrState(MonitorInfo monitor, bool enable)
+        {
+            LastSetHdrEnable = enable;
+            monitor.HdrEnabled = enable;
+            return new OperationResult(true, "OK");
+        }
     }
 
     private sealed class FailingAudio : IAudioService
@@ -490,5 +531,134 @@ public sealed class AuditRegressionTests
         Assert.True(commitRes.Success);
         Assert.Equal(1, apps.LaunchCalls);
         Assert.Equal(1, apps.CloseCalls);
+    }
+
+    [Fact]
+    public void ConfigStore_ImportFrom_DisablesAllImportedAppActions_UntilReviewed()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"fs-import-apps-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            var store = new ConfigStore(Path.Combine(tempDir, "config.json"));
+            string exportPath = Path.Combine(tempDir, "shared-profile.json");
+            var shared = new AppConfig
+            {
+                Profiles =
+                [
+                    new DisplayProfile
+                    {
+                        Id = "p1",
+                        Name = "Shared Living Room",
+                        Monitors = [new() { MonitorId = "TV", Action = MonitorAction.Enable, IsPrimary = true }],
+                        AppsToLaunch = [new() { ExecutablePath = "powershell.exe", Arguments = "-Command calc", Enabled = true }],
+                        AppsToClose = [new() { ProcessName = "explorer", ForceKill = true, Enabled = true }]
+                    }
+                ]
+            };
+            store.ExportTo(shared, exportPath);
+
+            var imported = store.ImportFrom(exportPath);
+            Assert.Equal(2, store.LastImportedDisabledAppActionCount);
+            Assert.Single(imported.Profiles[0].AppsToLaunch);
+            Assert.Single(imported.Profiles[0].AppsToClose);
+            Assert.False(imported.Profiles[0].AppsToLaunch[0].Enabled);
+            Assert.False(imported.Profiles[0].AppsToClose[0].Enabled);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public async Task AppActionService_SkipsDisabledLaunchAndCloseActions()
+    {
+        var svc = new AppActionService();
+        var launchRes = await svc.ExecuteLaunchActionsAsync(
+        [
+            new AppLaunchAction { ExecutablePath = "nonexistent-binary-that-must-not-run.exe", Enabled = false }
+        ]);
+        var closeRes = await svc.ExecuteCloseActionsAsync(
+        [
+            new AppCloseAction { ProcessName = "explorer", ForceKill = true, Enabled = false }
+        ]);
+
+        Assert.True(launchRes.Success);
+        Assert.True(closeRes.Success);
+    }
+
+    [Fact]
+    public async Task ProfilePreview_CapturesAndRestoresModeScaleAndHdr_AndPropagatesRevertFailure()
+    {
+        var monitor = new MonitorInfo
+        {
+            MonitorId = "WORK",
+            FriendlyName = "Desk Monitor",
+            IsAvailable = true,
+            IsActive = true,
+            IsPrimary = true,
+            Width = 2560,
+            Height = 1440,
+            RefreshRateHz = 240,
+            DpiScalePercent = 100,
+            HdrSupported = true,
+            HdrEnabled = false
+        };
+        var display = new StubDisplayService { Monitors = [monitor] };
+        var hdr = new StubHdr();
+        var applier = new ProfileApplier(display, hdr, new FailingAudio(), new StubApps(), new ActivityLogger()) { PostDisplaySettleDelayMs = 0 };
+
+        // Saved active profile has OverrideDisplaySettings=false and HdrState=Ignore (typical default)
+        var work = new DisplayProfile
+        {
+            Id = "work",
+            Name = "Desk Mode",
+            Monitors = [new() { MonitorId = "WORK", Action = MonitorAction.Enable, IsPrimary = true }]
+        };
+        var hdrTest = new DisplayProfile
+        {
+            Id = "hdr-test",
+            Name = "HDR 4K Test",
+            Monitors =
+            [
+                new()
+                {
+                    MonitorId = "WORK",
+                    Action = MonitorAction.Enable,
+                    IsPrimary = true,
+                    OverrideDisplaySettings = true,
+                    Width = 3840,
+                    Height = 2160,
+                    RefreshRateHz = 120,
+                    DpiScalePercent = 150,
+                    HdrState = HdrAction.Enable
+                }
+            ]
+        };
+
+        await applier.ApplyProfileAsync(work);
+
+        // Preview overrides resolution, DPI, and HDR
+        var session = await applier.ApplyProfilePreviewAsync(hdrTest);
+        Assert.True(session.ApplyResult.Success);
+        Assert.True(display.LastCaptureIncludeOverrides);
+        Assert.Equal(3840, monitor.Width);
+        Assert.Equal(150, monitor.DpiScalePercent);
+        Assert.True(monitor.HdrEnabled);
+
+        // Cancel preview -> MUST restore 2560x1440, 100% DPI, and HDR=false (not ignore them!)
+        var revertRes = await applier.RevertProfilePreviewAsync(session, [work, hdrTest]);
+        Assert.True(revertRes.Success);
+        Assert.Equal(2560, monitor.Width);
+        Assert.Equal(1440, monitor.Height);
+        Assert.Equal(100, monitor.DpiScalePercent);
+        Assert.False(monitor.HdrEnabled);
+        Assert.Equal("work", applier.ActiveProfileId);
+
+        // If display revert fails, RevertProfilePreviewAsync MUST return Success=false
+        display.ShouldFailApply = true;
+        var failedRevert = await applier.RevertProfilePreviewAsync(session, [work, hdrTest]);
+        Assert.False(failedRevert.Success);
     }
 }

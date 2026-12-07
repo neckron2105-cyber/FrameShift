@@ -2,6 +2,13 @@
 
 All notable changes to **FrameShift** will be documented in this file.
 
+## [1.0.1] - 2026-12-06
+
+### Security & Reliability
+- **Safe JSON profile import:** `ConfigStore.ImportFrom` now disables all imported `AppsToLaunch` and `AppsToClose` actions (`Enabled = false`) until the user explicitly reviews and re-enables them in the Profiles editor.
+- **Complete preview rollback:** Canceling or timing out a 15-second profile preview now captures and restores pre-preview resolution, refresh rate, DPI scaling, HDR state, and color profile (`includeModeAndHdrOverrides: true`), and the UI checks `RevertProfilePreviewAsync` success before reporting rollback status.
+- **CI/CD hardening:** Split Release workflow into read-only `build-and-verify` and write-scoped `publish-release`, pinned all GitHub Actions to full commit SHAs, removed inline `${{ ... }}` PowerShell interpolation, enforced SemVer tag + `main` ancestry validation, and added Dependabot (`nuget` + `github-actions`) and `SECURITY.md`.
+
 ## [1.0.0] - 2026-12-06
 
 ### Highlights

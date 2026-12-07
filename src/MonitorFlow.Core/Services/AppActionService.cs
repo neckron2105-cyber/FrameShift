@@ -7,15 +7,16 @@ public sealed class AppActionService : IAppActionService
 {
     public Task<OperationResult> ExecuteLaunchActionsAsync(IReadOnlyList<AppLaunchAction> actions, CancellationToken ct = default)
     {
-        if (actions.Count == 0)
+        var enabledActions = actions.Where(a => a is not null && a.Enabled).ToList();
+        if (enabledActions.Count == 0)
         {
-            return Task.FromResult(new OperationResult(true, "Sin aplicaciones por abrir."));
+            return Task.FromResult(new OperationResult(true, "Sin aplicaciones habilitadas por abrir."));
         }
 
         var launched = new List<string>();
         var errors = new List<string>();
 
-        foreach (var action in actions)
+        foreach (var action in enabledActions)
         {
             ct.ThrowIfCancellationRequested();
 
@@ -67,15 +68,16 @@ public sealed class AppActionService : IAppActionService
 
     public async Task<OperationResult> ExecuteCloseActionsAsync(IReadOnlyList<AppCloseAction> actions, CancellationToken ct = default)
     {
-        if (actions.Count == 0)
+        var enabledActions = actions.Where(a => a is not null && a.Enabled).ToList();
+        if (enabledActions.Count == 0)
         {
-            return new OperationResult(true, "Sin aplicaciones por cerrar.");
+            return new OperationResult(true, "Sin aplicaciones habilitadas por cerrar.");
         }
 
         var closed = new List<string>();
         var errors = new List<string>();
 
-        foreach (var action in actions)
+        foreach (var action in enabledActions)
         {
             ct.ThrowIfCancellationRequested();
 

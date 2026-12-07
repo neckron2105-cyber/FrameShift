@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>Español</strong>
+  <a href="README.md">English</a> · <strong>Español</strong> · <a href="docs/HOW_TO_USE.es.md"><strong>Guía de uso →</strong></a>
 </p>
 
 <p align="center">

@@ -85,12 +85,12 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 - Cada lanzamiento oficial se compila automáticamente mediante [**GitHub Actions**](.github/workflows/release.yml) directamente desde un commit verificado de `main` e incluye `SHA256SUMS.txt`. Puedes comprobar tanto el hash SHA-256 como (en releases inmutables) la atestación verificable de GitHub antes de descomprimir:
   ```powershell
   # Verificar hash SHA-256 contra SHA256SUMS.txt
-  Get-FileHash .\FrameShift-v1.0.0-win-x64.zip -Algorithm SHA256
+  Get-FileHash .\FrameShift-v1.0.1-win-x64.zip -Algorithm SHA256
 
   # Verificar atestación del archivo del release (requiere GitHub CLI)
-  gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
+  gh release verify-asset v1.0.1 .\FrameShift-v1.0.1-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
-- Como segunda opinión sobre el archivo publicado de `v1.0.0`, puedes consultar el [**análisis en VirusTotal**](https://www.virustotal.com/gui/file/46de6580c91f964452a5b6570ee3200a6eda730bfc5fcb21a8c0f49bc266f961).
+- Como segunda opinión sobre el archivo publicado de `v1.0.1`, puedes consultar el [**análisis en VirusTotal**](https://www.virustotal.com/gui/file/4c8cbfb7877f894ebcbcd9bb1dbd82cb4fcf2b2b2e2f7199717748bc351fff31).
 - También puedes revisar el código y compilarlo tú mismo siguiendo las instrucciones de abajo.
 
 ---

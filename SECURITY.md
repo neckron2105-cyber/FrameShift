@@ -30,5 +30,5 @@ Every official FrameShift release is built directly from `main` by GitHub Action
 - Verify the ZIP SHA-256 hash against `SHA256SUMS.txt`.
 - On releases published with GitHub Release immutability enabled, you can also verify the release provenance attestation with GitHub CLI:
   ```powershell
-  gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
+  gh release verify-asset v1.0.1 .\FrameShift-v1.0.1-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```

@@ -85,12 +85,12 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 - Every official release is built transparently by [**GitHub Actions**](.github/workflows/release.yml) directly from a verified commit on `main` and published alongside `SHA256SUMS.txt`. You can verify both the SHA-256 checksum and (for immutable releases) the GitHub release attestation before extracting:
   ```powershell
   # Verify SHA-256 checksum against SHA256SUMS.txt
-  Get-FileHash .\FrameShift-v1.0.0-win-x64.zip -Algorithm SHA256
+  Get-FileHash .\FrameShift-v1.0.1-win-x64.zip -Algorithm SHA256
 
   # Verify GitHub release asset provenance (requires GitHub CLI)
-  gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
+  gh release verify-asset v1.0.1 .\FrameShift-v1.0.1-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
-- For a second opinion on the published `v1.0.0` release archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/46de6580c91f964452a5b6570ee3200a6eda730bfc5fcb21a8c0f49bc266f961).
+- For a second opinion on the published `v1.0.1` release archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/4c8cbfb7877f894ebcbcd9bb1dbd82cb4fcf2b2b2e2f7199717748bc351fff31).
 - You can also audit and build the app yourself from source using the steps below.
 
 ---

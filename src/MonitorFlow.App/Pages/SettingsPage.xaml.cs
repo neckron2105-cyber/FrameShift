@@ -625,11 +625,19 @@ public sealed partial class SettingsPage : Page
             if (file is null) return;
 
             var imported = App.Controller.ConfigStore.ImportFrom(file.Path);
+            int disabledApps = App.Controller.ConfigStore.LastImportedDisabledAppActionCount;
             App.Controller.ReplaceConfig(imported);
             App.Controller.ThemeService.ApplyTheme(imported.Settings.ThemeMode);
             Loc.SetLanguage(imported.Settings.Language);
             SettingsPage_Loaded(this, new RoutedEventArgs());
-            ShowInfo(InfoBarSeverity.Success, Loc.T("Settings.ImportJson"));
+            if (disabledApps > 0)
+            {
+                ShowInfo(InfoBarSeverity.Warning, Loc.F("Settings.ImportAppsPaused", disabledApps));
+            }
+            else
+            {
+                ShowInfo(InfoBarSeverity.Success, Loc.T("Settings.ImportSuccess"));
+            }
         }
         catch (Exception ex)
         {

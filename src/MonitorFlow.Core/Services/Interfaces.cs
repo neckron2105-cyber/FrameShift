@@ -40,6 +40,7 @@ public interface IConfigStore
     string ConfigFilePath { get; }
     bool LastLoadFailed { get; }
     string? LastLoadError { get; }
+    int LastImportedDisabledAppActionCount { get; }
     AppConfig Load();
     void Save(AppConfig config);
     void ExportTo(AppConfig config, string destinationPath);

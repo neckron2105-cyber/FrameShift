@@ -146,6 +146,8 @@ public static class Loc
         ["Profiles.TestKeepBtn"] = "Mantener perfil",
         ["Profiles.TestRevertBtn"] = "Revertir ahora",
         ["Profiles.TestRevertedToast"] = "Se restauró el perfil anterior.",
+        ["Profiles.TestRevertFailed"] = "No se pudo restaurar el perfil anterior: {0}",
+        ["Profiles.AppActionPaused"] = "Pausada (revisar)",
         ["Profiles.Save"] = "Guardar",
         ["Profiles.DuplicateTip"] = "Duplicar perfil",
         ["Profiles.DeleteTip"] = "Eliminar perfil",
@@ -365,6 +367,8 @@ public static class Loc
         ["Settings.OpenFolder"] = "Abrir carpeta",
         ["Settings.ExportJson"] = "Exportar JSON...",
         ["Settings.ImportJson"] = "Importar JSON...",
+        ["Settings.ImportSuccess"] = "Configuración importada correctamente.",
+        ["Settings.ImportAppsPaused"] = "Configuración importada. Se pausaron {0} acción(es) de apps por seguridad; revísalas en Perfiles antes de activarlas.",
 
         // Console Mode (Steam Big Picture / Xbox Game Mode)
         ["Settings.ConsoleSection"] = "Modo Consola (Steam Big Picture y Xbox Game Mode)",
@@ -535,6 +539,8 @@ public static class Loc
         ["Profiles.TestKeepBtn"] = "Keep profile",
         ["Profiles.TestRevertBtn"] = "Revert now",
         ["Profiles.TestRevertedToast"] = "Previous profile restored.",
+        ["Profiles.TestRevertFailed"] = "Could not restore previous profile: {0}",
+        ["Profiles.AppActionPaused"] = "Paused (review)",
         ["Profiles.Save"] = "Save",
         ["Profiles.DuplicateTip"] = "Duplicate profile",
         ["Profiles.DeleteTip"] = "Delete profile",
@@ -754,6 +760,8 @@ public static class Loc
         ["Settings.OpenFolder"] = "Open folder",
         ["Settings.ExportJson"] = "Export JSON...",
         ["Settings.ImportJson"] = "Import JSON...",
+        ["Settings.ImportSuccess"] = "Configuration imported successfully.",
+        ["Settings.ImportAppsPaused"] = "Configuration imported. {0} app action(s) were disabled for safety; review and re-enable them in Profiles.",
 
         // Console Mode (Steam Big Picture / Xbox Game Mode)
         ["Settings.ConsoleSection"] = "Console Mode (Steam Big Picture & Xbox Game Mode)",

@@ -76,12 +76,14 @@ public sealed class DisplayProfile
             {
                 ExecutablePath = a.ExecutablePath,
                 Arguments = a.Arguments,
-                SkipIfAlreadyRunning = a.SkipIfAlreadyRunning
+                SkipIfAlreadyRunning = a.SkipIfAlreadyRunning,
+                Enabled = a.Enabled
             }).ToList(),
             AppsToClose = AppsToClose.Select(a => new AppCloseAction
             {
                 ProcessName = a.ProcessName,
-                ForceKill = a.ForceKill
+                ForceKill = a.ForceKill,
+                Enabled = a.Enabled
             }).ToList()
         };
     }
@@ -127,12 +129,14 @@ public sealed class AppLaunchAction
     public string ExecutablePath { get; set; } = string.Empty;
     public string Arguments { get; set; } = string.Empty;
     public bool SkipIfAlreadyRunning { get; set; } = true;
+    public bool Enabled { get; set; } = true;
 }
 
 public sealed class AppCloseAction
 {
     public string ProcessName { get; set; } = string.Empty;
     public bool ForceKill { get; set; }
+    public bool Enabled { get; set; } = true;
 }
 
 public sealed class HotkeyBinding

@@ -141,10 +141,10 @@ public sealed class ProfileApplier
             !string.IsNullOrWhiteSpace(ActiveProfileName) ? ActiveProfileName : "Estado previo",
             priorAudio?.Id,
             priorAudio?.Name,
-            includeModeAndHdrOverrides: false);
+            includeModeAndHdrOverrides: true);
 
         var res = await ApplyProfileInternalAsync(profile, wasAutomatic: false, deferAppActions: true, recordAsPrevious: false, ct);
-        bool hasApps = profile.AppsToClose.Count > 0 || profile.AppsToLaunch.Count > 0;
+        bool hasApps = profile.AppsToClose.Any(a => a.Enabled) || profile.AppsToLaunch.Any(a => a.Enabled);
         var status = LastApplyStatus;
         return new ProfilePreviewSession(
             TargetProfile: profile,
@@ -170,16 +170,18 @@ public sealed class ProfileApplier
         PreviousCapturedSnapshot = session.PreviousCapturedSnapshot;
 
         var failures = new List<string>();
-        if (session.TargetProfile.AppsToClose.Count > 0)
+        var enabledCloses = session.TargetProfile.AppsToClose.Where(a => a.Enabled).ToList();
+        if (enabledCloses.Count > 0)
         {
-            var closeRes = await _appActionService.ExecuteCloseActionsAsync(session.TargetProfile.AppsToClose, ct);
+            var closeRes = await _appActionService.ExecuteCloseActionsAsync(enabledCloses, ct);
             _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", closeRes.Message);
             if (!closeRes.Success) failures.Add("Cierre de apps");
         }
 
-        if (session.TargetProfile.AppsToLaunch.Count > 0)
+        var enabledLaunches = session.TargetProfile.AppsToLaunch.Where(a => a.Enabled).ToList();
+        if (enabledLaunches.Count > 0)
         {
-            var launchRes = await _appActionService.ExecuteLaunchActionsAsync(session.TargetProfile.AppsToLaunch, ct);
+            var launchRes = await _appActionService.ExecuteLaunchActionsAsync(enabledLaunches, ct);
             _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", launchRes.Message);
             if (!launchRes.Success) failures.Add("Apertura de apps");
         }
@@ -194,15 +196,26 @@ public sealed class ProfileApplier
         IReadOnlyList<DisplayProfile> savedProfiles,
         CancellationToken ct = default)
     {
-        DisplayProfile revertTarget = (!string.IsNullOrWhiteSpace(session.PreviousProfileId)
+        DisplayProfile? savedPrevious = !string.IsNullOrWhiteSpace(session.PreviousProfileId)
             ? savedProfiles.FirstOrDefault(p => string.Equals(p.Id, session.PreviousProfileId, StringComparison.OrdinalIgnoreCase))
-            : null) ?? session.PreviousCapturedSnapshot;
+            : null;
+
+        bool targetModifiedModeOrHdr = session.TargetProfile.Monitors.Any(m =>
+            m.OverrideDisplaySettings ||
+            m.HdrState != HdrAction.Ignore ||
+            !string.IsNullOrWhiteSpace(m.HdrColorProfileName));
+
+        // When preview touched resolution, scale, HDR, or ICC profiles, revert using the full pre-preview snapshot
+        // so Windows display settings are restored accurately even if the saved profile leaves them ignored.
+        DisplayProfile revertTarget = targetModifiedModeOrHdr
+            ? session.PreviousCapturedSnapshot
+            : savedPrevious ?? session.PreviousCapturedSnapshot;
 
         var res = await ApplyProfileInternalAsync(revertTarget, wasAutomatic: false, deferAppActions: true, recordAsPrevious: false, ct);
         if (res.Success && !string.IsNullOrWhiteSpace(session.PreviousProfileId))
         {
             ActiveProfileId = session.PreviousProfileId;
-            ActiveProfileName = revertTarget.Name;
+            ActiveProfileName = savedPrevious?.Name ?? revertTarget.Name;
         }
         return res;
     }
@@ -492,17 +505,19 @@ public sealed class ProfileApplier
             }
 
             // 4. Close configured apps (deferred in 15s test/preview mode until confirmed)
-            if (!deferAppActions && profile.AppsToClose.Count > 0)
+            var enabledCloseActions = profile.AppsToClose.Where(a => a.Enabled).ToList();
+            if (!deferAppActions && enabledCloseActions.Count > 0)
             {
-                var closeRes = await _appActionService.ExecuteCloseActionsAsync(profile.AppsToClose, ct);
+                var closeRes = await _appActionService.ExecuteCloseActionsAsync(enabledCloseActions, ct);
                 _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", closeRes.Message);
                 if (!closeRes.Success) partialFailures.Add("Cierre de apps");
             }
 
             // 5. Launch configured apps (deferred in 15s test/preview mode until confirmed)
-            if (!deferAppActions && profile.AppsToLaunch.Count > 0)
+            var enabledLaunchActions = profile.AppsToLaunch.Where(a => a.Enabled).ToList();
+            if (!deferAppActions && enabledLaunchActions.Count > 0)
             {
-                var launchRes = await _appActionService.ExecuteLaunchActionsAsync(profile.AppsToLaunch, ct);
+                var launchRes = await _appActionService.ExecuteLaunchActionsAsync(enabledLaunchActions, ct);
                 _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", launchRes.Message);
                 if (!launchRes.Success) partialFailures.Add("Apertura de apps");
             }

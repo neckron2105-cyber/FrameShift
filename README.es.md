@@ -90,6 +90,7 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
   # Verificar atestación del archivo del release (requiere GitHub CLI)
   gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
+- Como segunda opinión sobre el archivo publicado de `v1.0.0`, puedes consultar el [**análisis en VirusTotal**](https://www.virustotal.com/gui/file/46de6580c91f964452a5b6570ee3200a6eda730bfc5fcb21a8c0f49bc266f961).
 - También puedes revisar el código y compilarlo tú mismo siguiendo las instrucciones de abajo.
 
 ---
@@ -108,7 +109,7 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Ejecutar las pruebas unitarias (48 pruebas)
+# 2. Ejecutar las pruebas unitarias (51 pruebas)
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publicar versión portable autónoma en dist\
@@ -133,7 +134,7 @@ Luego ejecuta `dist\FrameShift.exe` (o haz doble clic en `Abrir-FrameShift.bat`)
 │   ├── MonitorFlow.Core/      # Motor de pantallas, HDR, audio, reglas, Modo Consola y XInput
 │   └── MonitorFlow.App/       # Interfaz WinUI 3, Hardware OSD, bandeja y diálogos (genera FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 48 pruebas xUnit (reglas, identificación de pantallas, config y mandos)
+│   └── MonitorFlow.Core.Tests # 51 pruebas xUnit (reglas, identificación de pantallas, config y mandos)
 ├── docs/images/               # Capturas de pantalla para el README
 └── .github/workflows/         # CI automático y generación de GitHub Releases portables
 ```

@@ -471,17 +471,44 @@ public sealed partial class ProfilesPage : Page
         foreach (var app in profile.AppsToLaunch.ToList())
         {
             var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            row.Children.Add(new TextBlock
+            string baseText = string.IsNullOrWhiteSpace(app.Arguments)
+                ? app.ExecutablePath
+                : $"{app.ExecutablePath}  {app.Arguments}";
+
+            var label = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(app.Arguments)
-                    ? app.ExecutablePath
-                    : $"{app.ExecutablePath}  {app.Arguments}",
+                Text = app.Enabled ? baseText : $"{baseText}  [{Loc.T("Profiles.AppActionPaused")}]",
                 VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            });
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Opacity = app.Enabled ? 1.0 : 0.65
+            };
+            Grid.SetColumn(label, 1);
+
+            var enabledCheck = new CheckBox
+            {
+                IsChecked = app.Enabled,
+                MinWidth = 0,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            enabledCheck.Checked += (_, _) =>
+            {
+                app.Enabled = true;
+                label.Text = baseText;
+                label.Opacity = 1.0;
+            };
+            enabledCheck.Unchecked += (_, _) =>
+            {
+                app.Enabled = false;
+                label.Text = $"{baseText}  [{Loc.T("Profiles.AppActionPaused")}]";
+                label.Opacity = 0.65;
+            };
+
+            row.Children.Add(enabledCheck);
+            row.Children.Add(label);
 
             var removeBtn = new Button { Content = "Quitar" };
             removeBtn.Click += (_, _) =>
@@ -489,7 +516,7 @@ public sealed partial class ProfilesPage : Page
                 profile.AppsToLaunch.Remove(app);
                 RenderAppsLists(profile);
             };
-            Grid.SetColumn(removeBtn, 1);
+            Grid.SetColumn(removeBtn, 2);
             row.Children.Add(removeBtn);
             LaunchAppsPanel.Children.Add(row);
         }
@@ -498,14 +525,42 @@ public sealed partial class ProfilesPage : Page
         foreach (var close in profile.AppsToClose.ToList())
         {
             var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            row.Children.Add(new TextBlock
+            string baseText = close.ForceKill ? $"{close.ProcessName} (forzar cierre)" : close.ProcessName;
+
+            var label = new TextBlock
             {
-                Text = close.ForceKill ? $"{close.ProcessName} (forzar cierre)" : close.ProcessName,
+                Text = close.Enabled ? baseText : $"{baseText}  [{Loc.T("Profiles.AppActionPaused")}]",
+                VerticalAlignment = VerticalAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Opacity = close.Enabled ? 1.0 : 0.65
+            };
+            Grid.SetColumn(label, 1);
+
+            var enabledCheck = new CheckBox
+            {
+                IsChecked = close.Enabled,
+                MinWidth = 0,
                 VerticalAlignment = VerticalAlignment.Center
-            });
+            };
+            enabledCheck.Checked += (_, _) =>
+            {
+                close.Enabled = true;
+                label.Text = baseText;
+                label.Opacity = 1.0;
+            };
+            enabledCheck.Unchecked += (_, _) =>
+            {
+                close.Enabled = false;
+                label.Text = $"{baseText}  [{Loc.T("Profiles.AppActionPaused")}]";
+                label.Opacity = 0.65;
+            };
+
+            row.Children.Add(enabledCheck);
+            row.Children.Add(label);
 
             var removeBtn = new Button { Content = "Quitar" };
             removeBtn.Click += (_, _) =>
@@ -513,7 +568,7 @@ public sealed partial class ProfilesPage : Page
                 profile.AppsToClose.Remove(close);
                 RenderAppsLists(profile);
             };
-            Grid.SetColumn(removeBtn, 1);
+            Grid.SetColumn(removeBtn, 2);
             row.Children.Add(removeBtn);
             CloseAppsPanel.Children.Add(row);
         }
@@ -713,10 +768,17 @@ public sealed partial class ProfilesPage : Page
         }
         else
         {
-            await App.Controller.ProfileApplier.RevertProfilePreviewAsync(session, App.Controller.Config.Profiles);
+            var revertRes = await App.Controller.ProfileApplier.RevertProfilePreviewAsync(session, App.Controller.Config.Profiles);
             App.Controller.RefreshDevices(includeModes: true);
             ReloadProfilesList(_selectedProfile.Id);
-            ShowInfo(InfoBarSeverity.Informational, Loc.T("Profiles.TestRevertedToast"));
+            if (revertRes.Success)
+            {
+                ShowInfo(InfoBarSeverity.Informational, Loc.T("Profiles.TestRevertedToast"));
+            }
+            else
+            {
+                ShowInfo(InfoBarSeverity.Error, Loc.F("Profiles.TestRevertFailed", revertRes.Message));
+            }
         }
     }
 

@@ -90,6 +90,7 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
   # Verify GitHub release asset provenance (requires GitHub CLI)
   gh release verify-asset v1.0.0 .\FrameShift-v1.0.0-win-x64.zip --repo neckron2105-cyber/FrameShift
   ```
+- For a second opinion on the published `v1.0.0` release archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/46de6580c91f964452a5b6570ee3200a6eda730bfc5fcb21a8c0f49bc266f961).
 - You can also audit and build the app yourself from source using the steps below.
 
 ---
@@ -108,7 +109,7 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Run the unit test suite (48 tests)
+# 2. Run the unit test suite (51 tests)
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publish a self-contained portable build into dist\
@@ -133,7 +134,7 @@ Then launch `dist\FrameShift.exe` (or double-click `Abrir-FrameShift.bat`).
 │   ├── MonitorFlow.Core/      # Display, HDR, Audio, Rules, Console Mode & XInput engine
 │   └── MonitorFlow.App/       # WinUI 3 UI, Hardware OSD, Tray Icon & Dialogs (outputs FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 48 xUnit tests covering rules, display matching, config & controllers
+│   └── MonitorFlow.Core.Tests # 51 xUnit tests covering rules, display matching, config & controllers
 ├── docs/images/               # README screenshots
 └── .github/workflows/         # Automated CI build/test & self-contained GitHub Releases
 ```

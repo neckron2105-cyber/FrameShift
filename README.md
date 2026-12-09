@@ -91,7 +91,9 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
   # Verify GitHub release asset provenance (requires GitHub CLI)
   gh release verify-asset v1.0.4 .\FrameShift-v1.0.4-win-x64-portable.zip --repo neckron2105-cyber/FrameShift
   ```
-- For a second opinion on the published `v1.0.4` portable archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b).
+- For a second opinion on the published `v1.0.4` release files, see the independent VirusTotal reports:
+  - [**Windows Installer (`FrameShift-Setup-v1.0.4-win-x64.exe`)**](https://www.virustotal.com/gui/file/1297378e1baa45c9841500ddb3f62266992d859141be9b57eecd04978d4cf7c4)
+  - [**Portable ZIP (`FrameShift-v1.0.4-win-x64-portable.zip`)**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b)
 - You can also audit and build the app yourself from source using the steps below.
 
 ---

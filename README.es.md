@@ -91,7 +91,9 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
   # Verificar atestación del archivo del release (requiere GitHub CLI)
   gh release verify-asset v1.0.4 .\FrameShift-v1.0.4-win-x64-portable.zip --repo neckron2105-cyber/FrameShift
   ```
-- Como segunda opinión sobre el archivo portable publicado de `v1.0.4`, puedes consultar el [**análisis en VirusTotal**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b).
+- Como segunda opinión sobre los archivos publicados de `v1.0.4`, puedes consultar los análisis independientes en VirusTotal:
+  - [**Instalador de Windows (`FrameShift-Setup-v1.0.4-win-x64.exe`)**](https://www.virustotal.com/gui/file/1297378e1baa45c9841500ddb3f62266992d859141be9b57eecd04978d4cf7c4)
+  - [**ZIP Portable (`FrameShift-v1.0.4-win-x64-portable.zip`)**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b)
 - También puedes revisar el código y compilarlo tú mismo siguiendo las instrucciones de abajo.
 
 ---

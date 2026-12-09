@@ -661,4 +661,82 @@ public sealed class AuditRegressionTests
         var failedRevert = await applier.RevertProfilePreviewAsync(session, [work, hdrTest]);
         Assert.False(failedRevert.Success);
     }
+
+    [Fact]
+    public void GameDetectionService_RejectsQunsBusy_AndRequiresNonSystemForegroundProcess()
+    {
+        // QUNS_BUSY (2) is reported by Windows during logon/lock screen/desktop transitions and MUST NOT count as a game
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(2, "Cyberpunk2077"));
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(2, "Idle"));
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(2, null));
+
+        // QUNS_RUNNING_D3D_FULL_SCREEN (3) must still reject empty/system/browser foreground processes
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(3, null));
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(3, "LockApp"));
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(3, "explorer"));
+        Assert.False(GameDetectionService.IsExclusiveFullscreenNotificationState(3, "chrome"));
+
+        // Real exclusive D3D fullscreen game passes
+        Assert.True(GameDetectionService.IsExclusiveFullscreenNotificationState(3, "Cyberpunk2077"));
+    }
+
+    [Fact]
+    public async Task GamingModeCoordinator_Initialize_SuppressesSpuriousSwitchOnStartup()
+    {
+        var display = new StubDisplayService
+        {
+            Monitors =
+            [
+                new MonitorInfo { MonitorId = "WORK", IsAvailable = true, IsActive = true, IsPrimary = true },
+                new MonitorInfo { MonitorId = "TV", IsAvailable = true, IsActive = false }
+            ]
+        };
+        var applier = new ProfileApplier(display, new StubHdr(), new FailingAudio(), new StubApps(), new ActivityLogger()) { PostDisplaySettleDelayMs = 0 };
+        var gmSvc = new StubGamingMode { View = ActiveConsoleView.XboxGameMode };
+        var coord = new GamingModeCoordinator(gmSvc, display, new FailingAudio(), applier, new ActivityLogger());
+
+        var config = new AppConfig
+        {
+            Profiles =
+            [
+                new DisplayProfile { Id = "work", Name = "Desk", Monitors = [new() { MonitorId = "WORK", Action = MonitorAction.Enable, IsPrimary = true }] },
+                new DisplayProfile { Id = "tv", Name = "Living Room", Monitors = [new() { MonitorId = "TV", Action = MonitorAction.Enable, IsPrimary = true }] }
+            ],
+            GamingMode = new GamingModeSettings
+            {
+                DetectXboxGameMode = true,
+                AutoSwitchProfile = true,
+                TargetProfileId = "tv"
+            }
+        };
+
+        await applier.ApplyProfileAsync(config.Profiles[0]);
+        coord.Initialize(config);
+
+        // First poll after startup with unchanged baseline MUST NOT switch to Living Room
+        bool switched = await coord.PollAsync(config);
+        Assert.False(switched);
+        Assert.Equal("work", applier.ActiveProfileId);
+    }
+
+    [Fact]
+    public void ActivityLogger_PersistsTimestampedEntries_ToDiskWhenConfigured()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"fs-actlog-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string logPath = Path.Combine(tempDir, "activity.log");
+            var logger = new ActivityLogger(logPath);
+            logger.Log(ActivityLevel.Info, "Modo Consola", "Test entry persisted");
+
+            Assert.True(File.Exists(logPath));
+            string content = File.ReadAllText(logPath);
+            Assert.Contains("[Info] [Modo Consola] Test entry persisted", content);
+        }
+        finally
+        {
+            try { Directory.Delete(tempDir, recursive: true); } catch { }
+        }
+    }
 }

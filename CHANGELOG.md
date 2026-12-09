@@ -2,6 +2,13 @@
 
 All notable changes to **FrameShift** will be documented in this file.
 
+## [1.0.2] - 2026-12-08
+
+### Bug Fixes & Reliability
+- **Fixed unexpected Living Room TV switch at Windows logon:** Removed `QUNS_BUSY` (`SHQueryUserNotificationState == 2`) from `GameDetectionService.IsGameInForeground()`, which Windows frequently reports during logon/lock-screen transitions and desktop activity even with no game running.
+- **Strict Xbox Console Mode detection:** `GamingModeService` now triggers `XboxGameMode` only for real fullscreen Xbox Console / Game Bar foreground views rather than generic desktop games or windowed Xbox App windows.
+- **Ordered background startup & persistent activity log:** Polling loops now start strictly after `RuleEngine`, `ProcessRuleEngine`, `XInputCoordinator`, and `GamingModeCoordinator` finish baseline initialization, and `ActivityLogger` now persists timestamped events to `%AppData%\FrameShift\activity.log` (with automatic 256 KB rotation) for fast troubleshooting.
+
 ## [1.0.1] - 2026-12-06
 
 ### Security & Reliability

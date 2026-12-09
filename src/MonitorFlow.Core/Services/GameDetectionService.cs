@@ -19,10 +19,17 @@ public sealed class GameDetectionService : IGameDetectionService
     private const int GWL_STYLE = -16;
     private const uint WS_CAPTION = 0x00C00000;
 
-    // Procesos de escritorio / launcher / navegador que NO deben bloquear el atajo fuera de juegos
+    // Procesos de escritorio / sistema / launcher / navegador que NO deben contarse como juego
     private static readonly HashSet<string> NonGameProcesses = new(StringComparer.OrdinalIgnoreCase)
     {
+        "Idle",
+        "System",
         "explorer",
+        "dwm",
+        "LockApp",
+        "LogonUI",
+        "ScreenClippingHost",
+        "TextInputHost",
         "FrameShift",
         "MonitorFlow",
         "SearchHost",
@@ -32,6 +39,7 @@ public sealed class GameDetectionService : IGameDetectionService
         "Taskmgr",
         "chrome",
         "msedge",
+        "msedgewebview2",
         "firefox",
         "brave",
         "opera",
@@ -43,6 +51,7 @@ public sealed class GameDetectionService : IGameDetectionService
         "discord",
         "spotify",
         "code",
+        "Antigravity",
         "WindowsTerminal",
         "powershell",
         "pwsh",
@@ -60,19 +69,30 @@ public sealed class GameDetectionService : IGameDetectionService
         "NotifyIconOverflowWindow"
     };
 
+    /// <summary>
+    /// Evalúa si el estado de notificación de Windows corresponde a un juego D3D exclusivo real.
+    /// QUNS_BUSY (2) se ignora deliberadamente porque Windows lo reporta en transiciones de inicio de sesión,
+    /// pantalla de bloqueo, UAC y aplicaciones de escritorio maximizadas/pantalla completa.
+    /// </summary>
+    public static bool IsExclusiveFullscreenNotificationState(int notificationState, string? foregroundProcessName)
+    {
+        if (notificationState != (int)QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(foregroundProcessName))
+        {
+            return false;
+        }
+
+        return !NonGameProcesses.Contains(foregroundProcessName);
+    }
+
     public bool IsGameInForeground()
     {
         try
         {
-            // 1. Official Windows notification state API (catches exclusive fullscreen Direct3D/OpenGL/Vulkan games)
-            if (SHQueryUserNotificationState(out var state) == 0 &&
-                state is QUERY_USER_NOTIFICATION_STATE.QUNS_RUNNING_D3D_FULL_SCREEN
-                    or QUERY_USER_NOTIFICATION_STATE.QUNS_BUSY)
-            {
-                return true;
-            }
-
-            // 2. Borderless fullscreen game check (modern DX12/Vulkan games commonly use borderless fullscreen)
             IntPtr fg = GetForegroundWindow();
             if (fg == IntPtr.Zero) return false;
 
@@ -87,11 +107,19 @@ public sealed class GameDetectionService : IGameDetectionService
             if (pid == 0) return false;
 
             string? procName = TryGetProcessName((int)pid);
-            if (!string.IsNullOrWhiteSpace(procName) && NonGameProcesses.Contains(procName))
+            if (string.IsNullOrWhiteSpace(procName) || NonGameProcesses.Contains(procName))
             {
                 return false;
             }
 
+            // 1. Official Windows notification state API (strictly exclusive D3D fullscreen, never QUNS_BUSY)
+            if (SHQueryUserNotificationState(out var state) == 0 &&
+                IsExclusiveFullscreenNotificationState((int)state, procName))
+            {
+                return true;
+            }
+
+            // 2. Borderless fullscreen game check (modern DX12/Vulkan games commonly use borderless fullscreen)
             if (!GetWindowRect(fg, out var winRect)) return false;
 
             IntPtr hMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);

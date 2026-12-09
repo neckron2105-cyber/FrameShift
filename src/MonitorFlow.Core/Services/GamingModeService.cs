@@ -35,11 +35,8 @@ public sealed class GamingModeService : IGamingModeService
         "GameBar"
     };
 
-    private readonly IGameDetectionService? _gameDetection;
-
-    public GamingModeService(IGameDetectionService? gameDetection = null)
+    public GamingModeService(IGameDetectionService? _ = null)
     {
-        _gameDetection = gameDetection;
     }
 
     public ActiveConsoleView DetectActiveConsoleView(bool detectSteamBigPicture, bool detectXboxGameMode)
@@ -118,8 +115,8 @@ public sealed class GamingModeService : IGamingModeService
                     return true;
                 }
 
-                // For XboxPcApp: treat as console view when maximized/fullscreen or when Windows Game Mode is enabled
-                return IsWindowCoveringMostOfMonitor(fg) || IsWindowsGameModeEnabled();
+                // Require fullscreen/console-scale Xbox app window (never trigger for normal windowed desktop Xbox App)
+                return IsWindowCoveringMostOfMonitor(fg);
             }
 
             // 2. UWP / ApplicationFrameHost hosting "Xbox" in fullscreen console view
@@ -133,36 +130,10 @@ public sealed class GamingModeService : IGamingModeService
                     return true;
                 }
             }
-
-            // 3. Windows Game Mode active while playing a fullscreen / borderless game
-            if (_gameDetection is not null &&
-                IsWindowsGameModeEnabled() &&
-                _gameDetection.IsGameInForeground())
-            {
-                return true;
-            }
         }
         catch { }
 
         return false;
-    }
-
-    private static bool IsWindowsGameModeEnabled()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\GameBar", writable: false);
-            if (key?.GetValue("AutoGameModeEnabled") is int enabled)
-            {
-                return enabled == 1;
-            }
-            // Default on Windows 11 when key is absent is enabled
-            return true;
-        }
-        catch
-        {
-            return false;
-        }
     }
 
     private static bool IsWindowCoveringMostOfMonitor(IntPtr hwnd)
@@ -294,6 +265,18 @@ public sealed class GamingModeCoordinator
         _audioService = audioService;
         _profileApplier = profileApplier;
         _logger = logger;
+    }
+
+    /// <summary>
+    /// Registra el estado inicial de vista consola al arrancar la aplicación para evitar
+    /// cambios de perfil espurios durante el inicio de sesión de Windows.
+    /// </summary>
+    public void Initialize(AppConfig config)
+    {
+        var gm = config.GamingMode;
+        var initial = _gamingModeService.DetectActiveConsoleView(gm.DetectSteamBigPicture, gm.DetectXboxGameMode);
+        _currentView = initial;
+        _lastProcessedAutomationView = initial;
     }
 
     public async Task<bool> PollAsync(AppConfig config, CancellationToken ct = default)

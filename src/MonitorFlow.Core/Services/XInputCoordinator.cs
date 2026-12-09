@@ -11,7 +11,8 @@ public sealed record XInputPromptRequest(
     IReadOnlyList<DisplayProfile>? AvailableProfiles = null,
     ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox,
     IReadOnlySet<string>? UnavailableProfileIds = null,
-    bool AutoConfirmOnTimeout = false);
+    bool AutoConfirmOnTimeout = false,
+    string? TriggerControllerDeviceId = null);
 
 public sealed class SecondaryControllerConflictEventArgs : EventArgs
 {
@@ -331,7 +332,8 @@ public sealed class XInputCoordinator
                     overrideGlyphStyle: glyphStyle,
                     sessionAssignmentId: assignment?.Id,
                     autoConfirmOnTimeout: autoConfirmCountdown,
-                    timeoutSecondsOverride: autoConfirmCountdown ? AutoSwitchCancelCountdownSeconds : null);
+                    timeoutSecondsOverride: autoConfirmCountdown ? AutoSwitchCancelCountdownSeconds : null,
+                    triggerControllerDeviceId: connectedDevice?.DeviceId);
             }
 
             // 2. Handle all controllers disconnected -> per-controller or global revert (with mid-game battery-death safety guard!)
@@ -645,6 +647,37 @@ public sealed class XInputCoordinator
         return enabledEntries.All(e => MonitorMatchResolver.FindMonitorForEntry(e, liveActive, profile.Monitors) is not null);
     }
 
+    /// <summary>
+    /// Verifica si el control específico que inició el cambio automático sigue conectado físicamente,
+    /// incluso si otro control diferente está conectado al mismo tiempo.
+    /// </summary>
+    public static bool IsTriggerControllerConnected(
+        IXInputService xInputService,
+        string? triggerDeviceId,
+        int triggerSlot)
+    {
+        var liveControllers = xInputService.GetConnectedControllers();
+        if (!string.IsNullOrWhiteSpace(triggerDeviceId))
+        {
+            if (liveControllers.Any(c =>
+                string.Equals(c.DeviceId, triggerDeviceId, StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+
+            if (triggerDeviceId.StartsWith("XINPUT_SLOT_", StringComparison.OrdinalIgnoreCase) &&
+                liveControllers.Count == 0 &&
+                triggerSlot >= 0)
+            {
+                return xInputService.GetConnectedSlots().Contains(triggerSlot);
+            }
+
+            return false;
+        }
+
+        return triggerSlot >= 0 && xInputService.GetConnectedSlots().Contains(triggerSlot);
+    }
+
     private async Task<bool> ExecutePromptAndApplyAsync(
         AppConfig config,
         int slot,
@@ -656,7 +689,8 @@ public sealed class XInputCoordinator
         ControllerGlyphStyle? overrideGlyphStyle = null,
         string? sessionAssignmentId = null,
         bool autoConfirmOnTimeout = false,
-        int? timeoutSecondsOverride = null)
+        int? timeoutSecondsOverride = null,
+        string? triggerControllerDeviceId = null)
     {
         var trigger = config.XInputTrigger;
         DisplayProfile? chosenProfile = initialProfile;
@@ -685,7 +719,8 @@ public sealed class XInputCoordinator
                     AvailableProfiles: config.Profiles.ToList(),
                     GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot),
                     UnavailableProfileIds: unavailableIds,
-                    AutoConfirmOnTimeout: autoConfirmOnTimeout);
+                    AutoConfirmOnTimeout: autoConfirmOnTimeout,
+                    TriggerControllerDeviceId: triggerControllerDeviceId);
 
                 chosenProfile = await promptUserAsync(request, ct);
             }
@@ -700,6 +735,19 @@ public sealed class XInputCoordinator
         {
             _logger.Log(ActivityLevel.Info, "XInput",
                 $"Cambio de perfil cancelado por el usuario.");
+            return false;
+        }
+
+        // Guard: if the specific controller that triggered the auto-switch countdown disconnected
+        // before confirmation completed (even if another controller remains connected), abort cleanly!
+        if (autoConfirmOnTimeout &&
+            !IsTriggerControllerConnected(_xInputService, triggerControllerDeviceId, slot))
+        {
+            _connectedSlots = _xInputService.GetConnectedSlots().ToHashSet();
+            _connectedControllers = _xInputService.GetConnectedControllers()
+                .ToDictionary(c => c.DeviceId, c => c, StringComparer.OrdinalIgnoreCase);
+            _logger.Log(ActivityLevel.Info, "Control",
+                "Cambio automático cancelado: el control que inició la cuenta regresiva se desconectó.");
             return false;
         }
 

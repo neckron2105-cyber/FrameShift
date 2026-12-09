@@ -650,4 +650,56 @@ public sealed class XInputCoordinatorTests
         Assert.Equal("work", applier.ActiveProfileId);
         Assert.False(coord.IsSwitchedByXInput);
     }
+
+    [Fact]
+    public async Task PerControllerAutoSwitch_WhenTriggerControllerDisconnectsDuringCountdown_AbortsEvenIfAnotherControllerStaysConnected()
+    {
+        var (xinput, _, applier, coord, config) = CreateScenario();
+        var otherPad = new ControllerDeviceInfo("BT-OTHER-PAD", "8BitDo Pro 3", 0x2DC8, 0x310B, 0, ControllerGlyphStyle.Xbox, true);
+        var tvPad = new ControllerDeviceInfo("BT-XBOX-TV", "Xbox Wireless Controller", 0x045E, 0x0B13, 1, ControllerGlyphStyle.Xbox, true);
+
+        config.XInputTrigger.ControllerAssignments.Add(new ControllerProfileAssignment
+        {
+            ControllerId = "BT-XBOX-TV",
+            ControllerName = "Control Sala Auto",
+            VendorId = 0x045E,
+            ProductId = 0x0B13,
+            TargetProfileId = "tv",
+            AutoSwitchWithoutPrompt = true,
+            RevertMode = RuleRevertMode.RestorePreviousProfile
+        });
+
+        await applier.ApplyProfileAsync(config.Profiles[0], wasAutomatic: false);
+
+        // Another controller is ALREADY connected at startup (did not switch profiles)
+        xinput.Controllers.Add(otherPad);
+        xinput.Connected.Add(0);
+        coord.Initialize();
+
+        // Triggering TV controller connects on slot 1 -> starts 5s auto-confirm countdown
+        xinput.Controllers.Add(tvPad);
+        xinput.Connected.Add(1);
+
+        XInputPromptRequest? seenReq = null;
+        bool switched = await coord.PollAsync(config, (req, _) =>
+        {
+            seenReq = req;
+            // Simulate triggering TV controller disconnecting during the 5s countdown,
+            // while otherPad stays connected on slot 0 (and even if another controller took slot 1)!
+            xinput.Controllers.RemoveAll(c => c.DeviceId == "BT-XBOX-TV");
+            xinput.Connected.Remove(1);
+
+            // Even if prompt resolved to TargetProfile at t=0, coordinator MUST verify trigger controller is still connected
+            return Task.FromResult<DisplayProfile?>(req.TargetProfile);
+        });
+
+        Assert.NotNull(seenReq);
+        Assert.True(seenReq!.AutoConfirmOnTimeout);
+        Assert.Equal("BT-XBOX-TV", seenReq.TriggerControllerDeviceId);
+        Assert.False(switched);
+        Assert.Equal("work", applier.ActiveProfileId);
+        Assert.False(coord.IsSwitchedByXInput);
+        Assert.False(XInputCoordinator.IsTriggerControllerConnected(xinput, "BT-XBOX-TV", 1));
+        Assert.True(XInputCoordinator.IsTriggerControllerConnected(xinput, "BT-OTHER-PAD", 0));
+    }
 }

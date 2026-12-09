@@ -86,12 +86,12 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 - Every official release is built transparently by [**GitHub Actions**](.github/workflows/release.yml) directly from a verified commit on `main` and published alongside `SHA256SUMS.txt`. You can verify both the SHA-256 checksum and (for immutable releases) the GitHub release attestation before extracting:
   ```powershell
   # Verify SHA-256 checksum against SHA256SUMS.txt
-  Get-FileHash .\FrameShift-v1.0.1-win-x64.zip -Algorithm SHA256
+  Get-FileHash .\FrameShift-v1.0.4-win-x64-portable.zip -Algorithm SHA256
 
   # Verify GitHub release asset provenance (requires GitHub CLI)
-  gh release verify-asset v1.0.1 .\FrameShift-v1.0.1-win-x64.zip --repo neckron2105-cyber/FrameShift
+  gh release verify-asset v1.0.4 .\FrameShift-v1.0.4-win-x64-portable.zip --repo neckron2105-cyber/FrameShift
   ```
-- For a second opinion on the published `v1.0.1` release archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/4c8cbfb7877f894ebcbcd9bb1dbd82cb4fcf2b2b2e2f7199717748bc351fff31).
+- For a second opinion on the published `v1.0.4` portable archive, see the [**VirusTotal report**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b).
 - You can also audit and build the app yourself from source using the steps below.
 
 ---
@@ -110,7 +110,7 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Run the unit test suite (51 tests)
+# 2. Run the unit test suite (59 tests)
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publish a clean self-contained portable folder into dist\ (Start-FrameShift.cmd + app\)
@@ -135,7 +135,7 @@ Then double-click **`dist\Start-FrameShift.cmd`** (or `Abrir-FrameShift.bat`).
 │   ├── MonitorFlow.Core/      # Display, HDR, Audio, Rules, Console Mode & XInput engine
 │   └── MonitorFlow.App/       # WinUI 3 UI, Hardware OSD, Tray Icon & Dialogs (outputs FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 51 xUnit tests covering rules, display matching, config & controllers
+│   └── MonitorFlow.Core.Tests # 59 xUnit tests covering rules, display matching, config & controllers
 ├── docs/images/               # README screenshots
 └── .github/workflows/         # Automated CI build/test & self-contained GitHub Releases
 ```

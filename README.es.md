@@ -76,8 +76,9 @@
 ## Descarga e instalación
 
 1. Abre la sección de [**Releases**](https://github.com/neckron2105-cyber/FrameShift/releases).
-2. Descarga el archivo portable más reciente: `FrameShift-vX.Y.Z-win-x64.zip` (autónomo: incluye **.NET 10** y **Windows App SDK**, no requiere instalar runtimes adicionales).
-3. Descomprímelo en una carpeta permanente (por ejemplo, `C:\Apps\FrameShift\`) y ejecuta **`FrameShift.exe`**.
+2. Elige el paquete que prefieras (ambos son autónomos e incluyen **.NET 10** y **Windows App SDK**, sin runtimes adicionales):
+   - **Instalador de Windows (Recomendado):** `FrameShift-Setup-vX.Y.Z-win-x64.exe` — instala por usuario en `%LocalAppData%\Programs\FrameShift` (sin pedir permisos de administrador) con acceso directo en el Menú Inicio y desinstalador limpio.
+   - **ZIP Portable:** `FrameShift-vX.Y.Z-win-x64-portable.zip` — descomprímelo donde quieras y haz doble clic en **`Start-FrameShift.cmd`** (todas las DLLs quedan ordenadas dentro de `app\`, o puedes abrir `app\FrameShift.exe` directamente).
 
 ### Aviso sobre Windows SmartScreen
 Al ser un proyecto de código abierto sin certificado de firma digital de pago, Windows Defender SmartScreen puede mostrar *"Windows protegió su PC"* la primera vez que lo ejecutes.
@@ -112,11 +113,11 @@ cd FrameShift
 # 2. Ejecutar las pruebas unitarias (51 pruebas)
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
-# 3. Publicar versión portable autónoma en dist\
-dotnet publish src\MonitorFlow.App\MonitorFlow.App.csproj -c Release -r win-x64 -p:Platform=x64 -p:SelfContained=true -o dist
+# 3. Publicar carpeta portable limpia en dist\ (Start-FrameShift.cmd + app\)
+.\scripts\package-portable.ps1 -OutputDir dist
 ```
 
-Luego ejecuta `dist\FrameShift.exe` (o haz doble clic en `Abrir-FrameShift.bat`).
+Luego haz doble clic en **`dist\Start-FrameShift.cmd`** (o `Abrir-FrameShift.bat`).
 
 ---
 

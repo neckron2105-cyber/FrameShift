@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Dry-run build version tag (e.g. v1.0.0 — does not publish a GitHub Release)'
+        description: 'Dry-run build version tag (e.g. v1.0.2 — does not publish a GitHub Release)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.0.2'
 
 permissions: {}
 
@@ -22,6 +22,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       version: ${{ steps.version.outputs.version }}
       zip_name: ${{ steps.package.outputs.zip_name }}
+      setup_name: ${{ steps.package.outputs.setup_name }}
 
     steps:
       - name: Checkout repository and verify main ancestry
@@ -75,38 +76,51 @@ jobs:
         shell: pwsh
         run: dotnet test tests/MonitorFlow.Core.Tests/MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64 --verbosity normal
 
-      - name: Publish self-contained win-x64 portable app
+      - name: Build clean portable layout (Start-FrameShift.cmd + app/)
         shell: pwsh
         env:
           BUILD_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          dotnet publish src/MonitorFlow.App/MonitorFlow.App.csproj `
-            -c Release `
-            -r win-x64 `
-            -p:Platform=x64 `
-            -p:SelfContained=true `
-            -p:Version=$($env:BUILD_VERSION) `
-            -o publish/FrameShift
+          & ./scripts/package-portable.ps1 -OutputDir "publish/FrameShift" -Version $env:BUILD_VERSION
 
-      - name: Package portable ZIP and SHA-256 checksum
+      - name: Package portable ZIP, Windows Installer, and SHA-256 checksums
         id: package
         shell: pwsh
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Copy-Item LICENSE publish/FrameShift/LICENSE
-          Copy-Item THIRD_PARTY_NOTICES.md publish/FrameShift/THIRD_PARTY_NOTICES.md
-
           New-Item -ItemType Directory -Force release-artifacts | Out-Null
-          $zipName = "FrameShift-$($env:RELEASE_TAG)-win-x64.zip"
+
+          $zipName = "FrameShift-$($env:RELEASE_TAG)-win-x64-portable.zip"
           $zipPath = Join-Path "release-artifacts" $zipName
           Compress-Archive -Path "publish/FrameShift/*" -DestinationPath $zipPath -Force
 
-          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $zipName" | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
+          $setupBase = "FrameShift-Setup-$($env:RELEASE_TAG)-win-x64"
+          $setupName = "$setupBase.exe"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+          }
+          $absAppDir = (Resolve-Path "publish/FrameShift/app").Path
+          $absOutDir = (Resolve-Path "release-artifacts").Path
+          & $iscc "/DMyAppVersion=$($env:BUILD_VERSION)" "/DAppSourceDir=$absAppDir" "/DOutputDir=$absOutDir" "/DOutputBaseName=$setupBase" "installer/FrameShift.iss"
+          if ($LASTEXITCODE -ne 0) {
+            throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
+          }
+
+          $setupPath = Join-Path "release-artifacts" $setupName
+          $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          @(
+            "$setupHash  $setupName",
+            "$zipHash  $zipName"
+          ) | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
+
           "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "setup_name=$setupName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Upload verified build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -130,18 +144,26 @@ jobs:
           name: release-artifacts
           path: release-artifacts
 
-      - name: Verify SHA-256 integrity before publishing
+      - name: Verify SHA-256 integrity of all release assets
         shell: pwsh
-        env:
-          ZIP_NAME: ${{ needs.build-and-verify.outputs.zip_name }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $zipPath = Join-Path "release-artifacts" $env:ZIP_NAME
-          $expected = (Get-Content "release-artifacts/SHA256SUMS.txt" -Raw).Trim().Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)[0].ToLowerInvariant()
-          $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($actual -ne $expected) {
-            Write-Error "SHA-256 mismatch before release! Expected $expected, got $actual."
-            exit 1
+          $lines = Get-Content "release-artifacts/SHA256SUMS.txt" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+          if ($lines.Count -eq 0) {
+            throw "SHA256SUMS.txt is empty."
+          }
+          foreach ($line in $lines) {
+            $parts = $line.Trim().Split(' ', [System.StringSplitOptions]::RemoveEmptyEntries)
+            $expected = $parts[0].ToLowerInvariant()
+            $fileName = $parts[1]
+            $filePath = Join-Path "release-artifacts" $fileName
+            if (-not (Test-Path $filePath)) {
+              throw "Missing release asset listed in SHA256SUMS.txt: $fileName"
+            }
+            $actual = (Get-FileHash -Path $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) {
+              throw "SHA-256 mismatch for $fileName! Expected $expected, got $actual."
+            }
           }
 
       - name: Create GitHub Release
@@ -150,11 +172,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.build-and-verify.outputs.tag }}
+          SETUP_NAME: ${{ needs.build-and-verify.outputs.setup_name }}
           ZIP_NAME: ${{ needs.build-and-verify.outputs.zip_name }}
         run: |
           $ErrorActionPreference = 'Stop'
+          $setupPath = Join-Path "release-artifacts" $env:SETUP_NAME
           $zipPath = Join-Path "release-artifacts" $env:ZIP_NAME
-          gh release create $env:RELEASE_TAG $zipPath "release-artifacts/SHA256SUMS.txt" `
+          gh release create $env:RELEASE_TAG $setupPath $zipPath "release-artifacts/SHA256SUMS.txt" `
             --repo $env:REPO `
             --title "FrameShift $($env:RELEASE_TAG)" `
             --generate-notes

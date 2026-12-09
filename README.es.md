@@ -86,12 +86,14 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 - Cada lanzamiento oficial se compila automáticamente mediante [**GitHub Actions**](.github/workflows/release.yml) directamente desde un commit verificado de `main` e incluye `SHA256SUMS.txt`. Puedes comprobar tanto el hash SHA-256 como (en releases inmutables) la atestación verificable de GitHub antes de descomprimir:
   ```powershell
   # Verificar hash SHA-256 contra SHA256SUMS.txt
-  Get-FileHash .\FrameShift-v1.0.1-win-x64.zip -Algorithm SHA256
+  Get-FileHash .\FrameShift-v1.0.4-win-x64-portable.zip -Algorithm SHA256
 
   # Verificar atestación del archivo del release (requiere GitHub CLI)
-  gh release verify-asset v1.0.1 .\FrameShift-v1.0.1-win-x64.zip --repo neckron2105-cyber/FrameShift
+  gh release verify-asset v1.0.4 .\FrameShift-v1.0.4-win-x64-portable.zip --repo neckron2105-cyber/FrameShift
   ```
-- Como segunda opinión sobre el archivo publicado de `v1.0.1`, puedes consultar el [**análisis en VirusTotal**](https://www.virustotal.com/gui/file/4c8cbfb7877f894ebcbcd9bb1dbd82cb4fcf2b2b2e2f7199717748bc351fff31).
+- Como segunda opinión sobre los archivos publicados de `v1.0.4`, puedes consultar los análisis independientes en VirusTotal:
+  - [**Instalador de Windows (`FrameShift-Setup-v1.0.4-win-x64.exe`)**](https://www.virustotal.com/gui/file/1297378e1baa45c9841500ddb3f62266992d859141be9b57eecd04978d4cf7c4)
+  - [**ZIP Portable (`FrameShift-v1.0.4-win-x64-portable.zip`)**](https://www.virustotal.com/gui/file/de75927d38a189ad0e645f6047a94155e8e43874cee86d20b7919246df6d225b)
 - También puedes revisar el código y compilarlo tú mismo siguiendo las instrucciones de abajo.
 
 ---
@@ -110,7 +112,7 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Ejecutar las pruebas unitarias (51 pruebas)
+# 2. Ejecutar las pruebas unitarias (59 pruebas)
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publicar carpeta portable limpia en dist\ (Start-FrameShift.cmd + app\)
@@ -135,7 +137,7 @@ Luego haz doble clic en **`dist\Start-FrameShift.cmd`** (o `Abrir-FrameShift.bat
 │   ├── MonitorFlow.Core/      # Motor de pantallas, HDR, audio, reglas, Modo Consola y XInput
 │   └── MonitorFlow.App/       # Interfaz WinUI 3, Hardware OSD, bandeja y diálogos (genera FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 51 pruebas xUnit (reglas, identificación de pantallas, config y mandos)
+│   └── MonitorFlow.Core.Tests # 59 pruebas xUnit (reglas, identificación de pantallas, config y mandos)
 ├── docs/images/               # Capturas de pantalla para el README
 └── .github/workflows/         # CI automático y generación de GitHub Releases portables
 ```

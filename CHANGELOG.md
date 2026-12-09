@@ -2,6 +2,11 @@
 
 All notable changes to **FrameShift** will be documented in this file.
 
+## [1.0.4] - 2026-12-08
+
+### Bug Fixes
+- **Abort auto-switch countdown on controller disconnect:** Added `IsTriggerControllerConnected` checks in both `ConfirmProfilePromptWindow` and `XInputCoordinator.ExecutePromptAndApplyAsync` so disconnecting the specific controller that initiated the 5-second auto-switch countdown immediately cancels the switch—even if another controller remains connected.
+
 ## [1.0.3] - 2026-12-08
 
 ### UX Improvements

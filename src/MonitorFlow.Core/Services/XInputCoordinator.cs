@@ -9,7 +9,9 @@ public sealed record XInputPromptRequest(
     bool AllowGamepadConfirm,
     string? CustomHeader = null,
     IReadOnlyList<DisplayProfile>? AvailableProfiles = null,
-    ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox);
+    ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox,
+    IReadOnlySet<string>? UnavailableProfileIds = null,
+    bool AutoConfirmOnTimeout = false);
 
 public sealed class SecondaryControllerConflictEventArgs : EventArgs
 {
@@ -38,6 +40,7 @@ public sealed class XInputCoordinator
     private const double HomePowerOffHoldMs = 1200.0;
     private const double HomePowerOffGraceMs = 4500.0;
     private const double ShortcutCooldownMs = 1200.0;
+    private const int AutoSwitchCancelCountdownSeconds = 5;
 
     private readonly IXInputService _xInputService;
     private readonly IDisplayService _displayService;
@@ -294,15 +297,26 @@ public sealed class XInputCoordinator
                     return false;
                 }
 
-                bool askConfirmation = assignment is not null
-                    ? !assignment.AutoSwitchWithoutPrompt
-                    : trigger.AskConfirmation;
+                bool autoConfirmCountdown = assignment is not null
+                    ? assignment.AutoSwitchWithoutPrompt
+                    : !trigger.AskConfirmation;
+
+                if (autoConfirmCountdown)
+                {
+                    var liveMonitors = _displayService.GetMonitors(includeModes: false);
+                    if (!ProfileValidator.AreAllEnabledMonitorsAvailable(targetProfile, liveMonitors))
+                    {
+                        _logger.Log(ActivityLevel.Info, "Control",
+                            $"Cambio automático omitido para '{controllerLabel}': el perfil '{targetProfile.Name}' tiene una pantalla apagada o desconectada.");
+                        return false;
+                    }
+                }
 
                 if (assignment is not null)
                 {
                     _logger.Log(ActivityLevel.Info, "Control",
                         assignment.AutoSwitchWithoutPrompt
-                            ? $"Perfil individual automático: '{controllerLabel}' → '{targetProfile.Name}'."
+                            ? $"Perfil individual automático ({AutoSwitchCancelCountdownSeconds}s para cancelar): '{controllerLabel}' → '{targetProfile.Name}'."
                             : $"Perfil individual detectado: '{controllerLabel}' → '{targetProfile.Name}'.");
                 }
 
@@ -310,12 +324,14 @@ public sealed class XInputCoordinator
                     config,
                     triggerSlot,
                     targetProfile,
-                    askConfirmation: askConfirmation,
+                    askConfirmation: true,
                     customHeader: $"{controllerLabel} conectado",
                     promptUserAsync,
                     ct,
                     overrideGlyphStyle: glyphStyle,
-                    sessionAssignmentId: assignment?.Id);
+                    sessionAssignmentId: assignment?.Id,
+                    autoConfirmOnTimeout: autoConfirmCountdown,
+                    timeoutSecondsOverride: autoConfirmCountdown ? AutoSwitchCancelCountdownSeconds : null);
             }
 
             // 2. Handle all controllers disconnected -> per-controller or global revert (with mid-game battery-death safety guard!)
@@ -558,6 +574,7 @@ public sealed class XInputCoordinator
 
     private DisplayProfile? PickToggleDestinationProfile(AppConfig config)
     {
+        var liveMonitors = _displayService.GetMonitors(includeModes: false);
         var trigger = config.XInputTrigger;
         var tvProfile = config.Profiles.FirstOrDefault(p => p.Id == trigger.TargetProfileId)
             ?? config.Profiles.FirstOrDefault();
@@ -570,19 +587,32 @@ public sealed class XInputCoordinator
 
         if (currentlyOnTarget)
         {
-            return ResolveAlternateProfile(config, tvProfile.Id) ?? _previousCapturedSnapshot;
+            return ResolveAlternateProfile(config, tvProfile.Id, liveMonitors) ?? _previousCapturedSnapshot;
         }
 
-        return tvProfile;
+        if (ProfileValidator.AreAllEnabledMonitorsAvailable(tvProfile, liveMonitors))
+        {
+            return tvProfile;
+        }
+
+        // Target profile has missing monitor(s) -> skip to next available profile
+        return ProfileValidator.PickNextAvailableProfile(config.Profiles, _profileApplier.ActiveProfileId, liveMonitors)
+            ?? tvProfile;
     }
 
-    private DisplayProfile? ResolveAlternateProfile(AppConfig config, string? excludeProfileId)
+    private DisplayProfile? ResolveAlternateProfile(
+        AppConfig config,
+        string? excludeProfileId,
+        IReadOnlyList<MonitorInfo>? liveMonitors = null)
     {
+        liveMonitors ??= _displayService.GetMonitors(includeModes: false);
         var trigger = config.XInputTrigger;
         if (!string.IsNullOrWhiteSpace(trigger.RevertProfileId))
         {
             var explicitRevert = config.Profiles.FirstOrDefault(p => p.Id == trigger.RevertProfileId);
-            if (explicitRevert is not null && !string.Equals(explicitRevert.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase))
+            if (explicitRevert is not null &&
+                !string.Equals(explicitRevert.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase) &&
+                ProfileValidator.AreAllEnabledMonitorsAvailable(explicitRevert, liveMonitors))
             {
                 return explicitRevert;
             }
@@ -592,10 +622,16 @@ public sealed class XInputCoordinator
             !string.Equals(_previousProfileId, excludeProfileId, StringComparison.OrdinalIgnoreCase))
         {
             var prev = config.Profiles.FirstOrDefault(p => p.Id == _previousProfileId);
-            if (prev is not null) return prev;
+            if (prev is not null && ProfileValidator.AreAllEnabledMonitorsAvailable(prev, liveMonitors))
+            {
+                return prev;
+            }
         }
 
-        return config.Profiles.FirstOrDefault(p => !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase));
+        return config.Profiles.FirstOrDefault(p =>
+                   !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase) &&
+                   ProfileValidator.AreAllEnabledMonitorsAvailable(p, liveMonitors))
+            ?? config.Profiles.FirstOrDefault(p => !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase));
     }
 
     private bool IsProfileCurrentlyMatchingLiveMonitors(DisplayProfile profile)
@@ -618,7 +654,9 @@ public sealed class XInputCoordinator
         Func<XInputPromptRequest, CancellationToken, Task<DisplayProfile?>> promptUserAsync,
         CancellationToken ct,
         ControllerGlyphStyle? overrideGlyphStyle = null,
-        string? sessionAssignmentId = null)
+        string? sessionAssignmentId = null,
+        bool autoConfirmOnTimeout = false,
+        int? timeoutSecondsOverride = null)
     {
         var trigger = config.XInputTrigger;
         DisplayProfile? chosenProfile = initialProfile;
@@ -628,14 +666,26 @@ public sealed class XInputCoordinator
             _promptInFlight = true;
             try
             {
+                var liveMonitors = _displayService.GetMonitors(includeModes: false);
+                var unavailableIds = ProfileValidator.GetUnavailableProfileIds(config.Profiles, liveMonitors);
+                var targetForPrompt = unavailableIds.Contains(initialProfile.Id)
+                    ? (ProfileValidator.PickNextAvailableProfile(config.Profiles, _profileApplier.ActiveProfileId, liveMonitors) ?? initialProfile)
+                    : initialProfile;
+
+                int effectiveTimeout = timeoutSecondsOverride is > 0
+                    ? Math.Clamp(timeoutSecondsOverride.Value, 3, 60)
+                    : Math.Clamp(trigger.PromptTimeoutSeconds, 5, 60);
+
                 var request = new XInputPromptRequest(
                     ControllerSlot: slot,
-                    TargetProfile: initialProfile,
-                    TimeoutSeconds: Math.Clamp(trigger.PromptTimeoutSeconds, 5, 60),
-                    AllowGamepadConfirm: trigger.AllowGamepadConfirm,
+                    TargetProfile: targetForPrompt,
+                    TimeoutSeconds: effectiveTimeout,
+                    AllowGamepadConfirm: trigger.AllowGamepadConfirm || autoConfirmOnTimeout,
                     CustomHeader: customHeader,
                     AvailableProfiles: config.Profiles.ToList(),
-                    GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot));
+                    GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot),
+                    UnavailableProfileIds: unavailableIds,
+                    AutoConfirmOnTimeout: autoConfirmOnTimeout);
 
                 chosenProfile = await promptUserAsync(request, ct);
             }

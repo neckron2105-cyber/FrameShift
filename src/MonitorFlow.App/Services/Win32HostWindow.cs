@@ -83,6 +83,7 @@ public sealed class Win32HostWindow : IDisposable
     private bool _quickSwitchHotkeyRegistered;
     public bool IsQuickSwitchHotkeyRegistered => _quickSwitchHotkeyRegistered;
     private IReadOnlyList<DisplayProfile> _menuProfiles = [];
+    private HashSet<string> _unavailableProfileIds = new(StringComparer.OrdinalIgnoreCase);
     private string? _activeProfileId;
     private bool _automationEnabled = true;
     private string? _previousProfileName;
@@ -112,9 +113,13 @@ public sealed class Win32HostWindow : IDisposable
         string? activeProfileId,
         bool automationEnabled,
         string? previousProfileName = null,
-        string? pendingAudioName = null)
+        string? pendingAudioName = null,
+        IReadOnlySet<string>? unavailableProfileIds = null)
     {
         _menuProfiles = profiles.ToList();
+        _unavailableProfileIds = unavailableProfileIds is not null
+            ? new HashSet<string>(unavailableProfileIds, StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         _activeProfileId = activeProfileId;
         _automationEnabled = automationEnabled;
         _previousProfileName = previousProfileName;
@@ -347,10 +352,15 @@ public sealed class Win32HostWindow : IDisposable
                 for (int i = 0; i < _menuProfiles.Count; i++)
                 {
                     var p = _menuProfiles[i];
-                    uint flags = MF_STRING | (string.Equals(p.Id, _activeProfileId, StringComparison.OrdinalIgnoreCase) ? MF_CHECKED : MF_UNCHECKED);
-                    string label = p.Hotkey is { IsValid: true }
-                        ? $"{p.Name}   ({p.Hotkey.DisplayText})"
-                        : p.Name;
+                    bool isUnavailable = _unavailableProfileIds.Contains(p.Id);
+                    uint flags = MF_STRING
+                        | (string.Equals(p.Id, _activeProfileId, StringComparison.OrdinalIgnoreCase) ? MF_CHECKED : MF_UNCHECKED)
+                        | (isUnavailable ? MF_GRAYED : 0u);
+                    string label = isUnavailable
+                        ? $"{p.Name}   ({Loc.T("Hud.Unavailable")})"
+                        : p.Hotkey is { IsValid: true }
+                            ? $"{p.Name}   ({p.Hotkey.DisplayText})"
+                            : p.Name;
                     AppendMenuW(hMenu, flags, (UIntPtr)(CMD_PROFILE_BASE + i), label);
                 }
             }

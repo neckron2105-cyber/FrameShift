@@ -163,6 +163,8 @@ public sealed partial class MonitorsPage : Page
 
             var btn = new Button
             {
+                IsEnabled = !hasUnavailable,
+                Opacity = hasUnavailable ? 0.50 : 1.0,
                 Padding = new Thickness(12, 6, 12, 6),
                 CornerRadius = new CornerRadius(7),
                 BorderThickness = new Thickness(1),

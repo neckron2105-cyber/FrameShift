@@ -703,12 +703,14 @@ public sealed class AppController : IDisposable
             return false;
         }
 
-        // Start highlighting the next alternate profile (different from the currently active one)
-        int activeIdx = Config.Profiles.FindIndex(p =>
-            string.Equals(p.Id, ProfileApplier.ActiveProfileId, StringComparison.OrdinalIgnoreCase));
-        var target = activeIdx >= 0 && Config.Profiles.Count > 1
-            ? Config.Profiles[(activeIdx + 1) % Config.Profiles.Count]
-            : Config.Profiles[0];
+        // Refresh live hardware state so profiles with disconnected/powered-off monitors are disabled & skipped
+        var liveMonitors = DisplayService.GetMonitors(includeModes: false);
+        CurrentMonitors = liveMonitors;
+        var unavailableIds = ProfileValidator.GetUnavailableProfileIds(Config.Profiles, liveMonitors);
+
+        // Start highlighting the next AVAILABLE alternate profile (skipping any with missing monitors)
+        var target = ProfileValidator.PickNextAvailableProfile(Config.Profiles, ProfileApplier.ActiveProfileId, liveMonitors)
+            ?? Config.Profiles[0];
 
         var slots = XInputService.GetConnectedSlots();
         int activeSlot = slots.FirstOrDefault();
@@ -720,7 +722,8 @@ public sealed class AppController : IDisposable
             TimeoutSeconds: Math.Clamp(Config.XInputTrigger.PromptTimeoutSeconds, 5, 60),
             AllowGamepadConfirm: false,
             AvailableProfiles: Config.Profiles.ToList(),
-            GlyphStyle: hasGamepad ? XInputService.GetControllerStyle(activeSlot) : ControllerGlyphStyle.Xbox);
+            GlyphStyle: hasGamepad ? XInputService.GetControllerStyle(activeSlot) : ControllerGlyphStyle.Xbox,
+            UnavailableProfileIds: unavailableIds);
 
         var chosen = await ShowXInputConfirmationPromptAsync(req, _lifecycleCts.Token);
         if (chosen is not null)
@@ -1201,12 +1204,16 @@ public sealed class AppController : IDisposable
 
     private void SyncHostBindings()
     {
+        var unavailableProfileIds = CurrentMonitors.Count > 0
+            ? ProfileValidator.GetUnavailableProfileIds(Config.Profiles, CurrentMonitors)
+            : null;
         HostWindow.UpdateTrayState(
             Config.Profiles,
             ProfileApplier.ActiveProfileId,
             Config.Settings.AutomationEnabled,
             ProfileApplier.CanRevertToPrevious ? ProfileApplier.PreviousProfileName : null,
-            ProfileApplier.HasPendingAudio ? ProfileApplier.PendingAudioDeviceName : null);
+            ProfileApplier.HasPendingAudio ? ProfileApplier.PendingAudioDeviceName : null,
+            unavailableProfileIds);
         var failedHotkeys = HostWindow.RegisterProfileHotkeys(Config.Profiles, Config.Settings.QuickSwitchHotkey);
 
         // If the old default Ctrl+Alt+M is already taken by another app (e.g. NVIDIA/PowerToys),

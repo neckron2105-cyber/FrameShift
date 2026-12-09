@@ -1,9 +1,11 @@
 using System.Diagnostics;
+using System.Reflection;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using MonitorFlow.App.Services;
 using MonitorFlow.Core.Models;
 using MonitorFlow.Core.Services;
@@ -24,6 +26,7 @@ public sealed partial class SettingsPage : Page
 
     private bool _loading;
     private int _previewCycleIndex;
+    private string _latestReleaseUrl = UpdateCheckService.ReleasesUrl;
 
     public SettingsPage()
     {
@@ -152,6 +155,40 @@ public sealed partial class SettingsPage : Page
         OpenFolderBtnText.Text = Loc.T("Settings.OpenFolder");
         ExportBtnText.Text = Loc.T("Settings.ExportJson");
         ImportBtnText.Text = Loc.T("Settings.ImportJson");
+
+        AboutSectionText.Text = Loc.T("Settings.AboutSection");
+        AboutVersionBadgeText.Text = $"v{GetAppVersionString()}";
+        AboutDescText.Text = Loc.T("Settings.AboutDesc");
+        AboutLicenseText.Text = Loc.T("Settings.AboutLicense");
+        CheckUpdatesBtnText.Text = Loc.T("Settings.CheckUpdates");
+        AboutReleasesLinkText.Text = Loc.T("Settings.AboutReleases");
+        AboutSupportLinkText.Text = Loc.T("Settings.AboutSupport");
+        AboutGuideLinkText.Text = Loc.T("Settings.AboutGuide");
+        AboutRepoLinkText.Text = "GitHub";
+        OpenLatestReleaseBtn.Content = Loc.T("Settings.OpenDownload");
+
+        try
+        {
+            string logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "FrameShiftLogo.png");
+            if (File.Exists(logoPath) && AboutLogoImage.Source is null)
+            {
+                AboutLogoImage.Source = new BitmapImage(new Uri(logoPath));
+            }
+        }
+        catch { }
+    }
+
+    private static string GetAppVersionString()
+    {
+        var asm = typeof(SettingsPage).Assembly;
+        string? infoVer = asm.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (!string.IsNullOrWhiteSpace(infoVer))
+        {
+            return UpdateCheckService.NormalizeVersionString(infoVer);
+        }
+
+        var v = asm.GetName().Version;
+        return v is not null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "1.0.3";
     }
 
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
@@ -637,6 +674,71 @@ public sealed partial class SettingsPage : Page
             else
             {
                 ShowInfo(InfoBarSeverity.Success, Loc.T("Settings.ImportSuccess"));
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        }
+    }
+
+    private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
+    {
+        CheckUpdatesBtn.IsEnabled = false;
+        UpdateStatusBanner.Visibility = Visibility.Visible;
+        OpenLatestReleaseBtn.Visibility = Visibility.Collapsed;
+        AboutUpdateStatusText.Text = Loc.T("Settings.CheckingUpdates");
+
+        try
+        {
+            string currentVer = GetAppVersionString();
+            var result = await UpdateCheckService.CheckLatestReleaseAsync(currentVer);
+            _latestReleaseUrl = result.ReleaseUrl;
+
+            if (!result.Succeeded)
+            {
+                AboutUpdateStatusText.Text = Loc.F("Settings.UpdateCheckFailed", result.ErrorMessage ?? "Network");
+                OpenLatestReleaseBtn.Content = Loc.T("Settings.AboutReleases");
+                OpenLatestReleaseBtn.Visibility = Visibility.Visible;
+                return;
+            }
+
+            if (result.UpdateAvailable && !string.IsNullOrWhiteSpace(result.LatestVersion))
+            {
+                AboutUpdateStatusText.Text = Loc.F("Settings.UpdateAvailable", result.LatestVersion, result.CurrentVersion);
+                OpenLatestReleaseBtn.Content = Loc.T("Settings.OpenDownload");
+                OpenLatestReleaseBtn.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                AboutUpdateStatusText.Text = Loc.F("Settings.UpToDate", result.CurrentVersion);
+                OpenLatestReleaseBtn.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            CheckUpdatesBtn.IsEnabled = true;
+        }
+    }
+
+    private void OpenLatestReleaseButton_Click(object sender, RoutedEventArgs e) => OpenExternalUrl(_latestReleaseUrl);
+
+    private void OpenReleasesLinkButton_Click(object sender, RoutedEventArgs e) => OpenExternalUrl(UpdateCheckService.ReleasesUrl);
+
+    private void OpenSupportLinkButton_Click(object sender, RoutedEventArgs e) => OpenExternalUrl(UpdateCheckService.IssuesUrl);
+
+    private void OpenGuideLinkButton_Click(object sender, RoutedEventArgs e) =>
+        OpenExternalUrl(Loc.IsEnglish ? UpdateCheckService.GuideEnUrl : UpdateCheckService.GuideEsUrl);
+
+    private void OpenRepoLinkButton_Click(object sender, RoutedEventArgs e) => OpenExternalUrl(UpdateCheckService.RepositoryUrl);
+
+    private static async void OpenExternalUrl(string url)
+    {
+        try
+        {
+            if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            {
+                await Launcher.LaunchUriAsync(uri);
             }
         }
         catch (Exception ex)

@@ -577,18 +577,20 @@ public sealed class XInputCoordinatorTests
         await applier.ApplyProfileAsync(config.Profiles[0], wasAutomatic: false);
         Assert.Equal("work", applier.ActiveProfileId);
 
-        // 1. Power on controller -> switches to "tv" immediately WITHOUT showing prompt!
+        // 1. Power on controller -> shows 5s auto-confirm cancel notification (AutoConfirmOnTimeout = true)!
         xinput.Controllers.Add(pad);
         xinput.Connected.Add(0);
-        bool promptCalled = false;
+        XInputPromptRequest? autoPrompt = null;
         bool switched = await coord.PollAsync(config, (req, _) =>
         {
-            promptCalled = true;
+            autoPrompt = req;
             return Task.FromResult<DisplayProfile?>(req.TargetProfile);
         });
 
         Assert.True(switched);
-        Assert.False(promptCalled);
+        Assert.NotNull(autoPrompt);
+        Assert.True(autoPrompt!.AutoConfirmOnTimeout);
+        Assert.Equal(5, autoPrompt.TimeoutSeconds);
         Assert.Equal("tv", applier.ActiveProfileId);
 
         // 2. Power off controller -> applies specific revert profile "work"!
@@ -599,16 +601,53 @@ public sealed class XInputCoordinatorTests
         Assert.True(reverted);
         Assert.Equal("work", applier.ActiveProfileId);
 
-        // 3. Change per-controller RevertMode to DoNothing -> power on switches to "tv", power off keeps "tv"!
+        // 3. Change per-controller RevertMode to DoNothing -> auto-confirm switches to "tv", power off keeps "tv"!
         assignment.RevertMode = RuleRevertMode.DoNothing;
         xinput.Controllers.Add(pad);
         xinput.Connected.Add(0);
-        Assert.True(await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
+        Assert.True(await coord.PollAsync(config, (req, _) => Task.FromResult<DisplayProfile?>(req.TargetProfile)));
         Assert.Equal("tv", applier.ActiveProfileId);
 
         xinput.Controllers.Clear();
         xinput.Connected.Clear();
         Assert.False(await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
         Assert.Equal("tv", applier.ActiveProfileId);
+    }
+
+    [Fact]
+    public async Task PerControllerAutoSwitch_WhenUserCancelsCountdown_DoesNotSwitchProfile()
+    {
+        var (xinput, _, applier, coord, config) = CreateScenario();
+        var pad = new ControllerDeviceInfo("BT-XBOX-CANCEL", "Xbox Wireless Controller", 0x045E, 0x0B13, 0, ControllerGlyphStyle.Xbox, true);
+        config.XInputTrigger.ControllerAssignments.Add(new ControllerProfileAssignment
+        {
+            ControllerId = "BT-XBOX-CANCEL",
+            ControllerName = "Control Sala Auto",
+            VendorId = 0x045E,
+            ProductId = 0x0B13,
+            TargetProfileId = "tv",
+            AutoSwitchWithoutPrompt = true,
+            RevertMode = RuleRevertMode.RestorePreviousProfile
+        });
+
+        await applier.ApplyProfileAsync(config.Profiles[0], wasAutomatic: false);
+        Assert.Equal("work", applier.ActiveProfileId);
+
+        xinput.Controllers.Add(pad);
+        xinput.Connected.Add(0);
+
+        XInputPromptRequest? seenReq = null;
+        bool switched = await coord.PollAsync(config, (req, _) =>
+        {
+            seenReq = req;
+            // User presses B / Cancel during the 5s countdown
+            return Task.FromResult<DisplayProfile?>(null);
+        });
+
+        Assert.NotNull(seenReq);
+        Assert.True(seenReq!.AutoConfirmOnTimeout);
+        Assert.False(switched);
+        Assert.Equal("work", applier.ActiveProfileId);
+        Assert.False(coord.IsSwitchedByXInput);
     }
 }

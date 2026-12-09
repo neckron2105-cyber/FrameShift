@@ -30,6 +30,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private readonly List<DisplayProfile> _profiles;
     private readonly HashSet<string> _unavailableProfileIds;
     private readonly bool _isPlayStation;
+    private readonly bool _autoConfirmOnTimeout;
     private int _currentIndex;
 
     private readonly TaskCompletionSource<DisplayProfile?> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -63,7 +64,8 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _playSoundsProvider = playSoundsProvider;
         _request = request;
         _isPlayStation = request.GlyphStyle == ControllerGlyphStyle.PlayStation;
-        _totalTimeoutMs = Math.Clamp(request.TimeoutSeconds, 5, 60) * 1000.0;
+        _autoConfirmOnTimeout = request.AutoConfirmOnTimeout;
+        _totalTimeoutMs = Math.Clamp(request.TimeoutSeconds, 3, 60) * 1000.0;
         _remainingTimeoutMs = _totalTimeoutMs;
         _lastTickUtc = DateTimeOffset.UtcNow;
 
@@ -100,9 +102,15 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         // Adapt button glyphs to Xbox (A / B) or PlayStation (✕ / ○)
         ConfirmGlyphText.Text = _isPlayStation ? "✕" : "A";
         CancelGlyphText.Text = _isPlayStation ? "○" : "B";
-        CancelButtonLabel.Text = Loc.T("Hud.Cancel");
+        CancelButtonLabel.Text = _autoConfirmOnTimeout ? Loc.T("Hud.CancelSwitch") : Loc.T("Hud.Cancel");
 
-        if (!request.AllowGamepadConfirm)
+        if (_autoConfirmOnTimeout)
+        {
+            ConfirmButtonLabel.Text = Loc.T("Hud.SwitchNow");
+            CancelButton.BorderBrush = new SolidColorBrush(Color.FromArgb(200, 245, 158, 11));
+            ShortcutHintText.Text = _isPlayStation ? Loc.T("Hud.HintAutoCancelPs") : Loc.T("Hud.HintAutoCancelXbox");
+        }
+        else if (!request.AllowGamepadConfirm)
         {
             ConfirmButtonLabel.Text = Loc.T("Hud.SwitchNow");
             ConfirmGlyphContainer.Visibility = Visibility.Collapsed;
@@ -122,7 +130,14 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         RootGrid.Loaded += (_, _) =>
         {
             FitWindowToContentAndAnchor();
-            ConfirmButton.Focus(FocusState.Programmatic);
+            if (_autoConfirmOnTimeout)
+            {
+                CancelButton.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                ConfirmButton.Focus(FocusState.Programmatic);
+            }
             if (RootGrid.XamlRoot is not null)
             {
                 RootGrid.XamlRoot.Changed += (_, _) => FitWindowToContentAndAnchor();
@@ -503,6 +518,21 @@ public sealed partial class ConfirmProfilePromptWindow : Window
                     _waitingForInitialRelease = false;
                 }
             }
+            else if (_autoConfirmOnTimeout)
+            {
+                // Auto-switch countdown mode: B / ○ cancels immediately; A / ✕ applies immediately without waiting
+                if (buttons.HasFlag(XInputButtons.B))
+                {
+                    Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+                    return;
+                }
+
+                if (buttons.HasFlag(XInputButtons.A) && IsCurrentProfileSelectable)
+                {
+                    Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                    return;
+                }
+            }
             else
             {
                 // ONLY A (Xbox) / Cross ✕ (PlayStation) confirms — held for 2.0 seconds (only when profile is available)
@@ -541,11 +571,19 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         {
             _remainingTimeoutMs = Math.Max(0, _remainingTimeoutMs - deltaMs);
             TimeoutProgressBar.Value = Math.Clamp((_remainingTimeoutMs / _totalTimeoutMs) * 100.0, 0, 100);
-            CountdownText.Text = $"{Math.Ceiling(_remainingTimeoutMs / 1000.0):0}s";
+            int secsRemaining = (int)Math.Ceiling(_remainingTimeoutMs / 1000.0);
+            CountdownText.Text = _autoConfirmOnTimeout ? $"→ {secsRemaining}s" : $"{secsRemaining}s";
 
             if (_remainingTimeoutMs <= 0)
             {
-                Finish(selectedProfile: null, playCancelSound: false, closeWindow: true);
+                if (_autoConfirmOnTimeout && IsCurrentProfileSelectable)
+                {
+                    Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                }
+                else
+                {
+                    Finish(selectedProfile: null, playCancelSound: false, closeWindow: true);
+                }
             }
         }
     }

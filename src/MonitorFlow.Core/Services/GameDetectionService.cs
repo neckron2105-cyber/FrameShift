@@ -29,6 +29,7 @@ public sealed class GameDetectionService : IGameDetectionService
         "LockApp",
         "LogonUI",
         "ScreenClippingHost",
+        "SnippingTool",
         "TextInputHost",
         "FrameShift",
         "MonitorFlow",

@@ -38,7 +38,6 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-AppMutex=Local\FrameShift_SingleInstance_Mutex
 CloseApplications=force
 CloseApplicationsFilter=FrameShift.exe
 
@@ -60,3 +59,26 @@ Name: "{autodesktop}\FrameShift"; Filename: "{app}\FrameShift.exe"; Tasks: deskt
 
 [Run]
 Filename: "{app}\FrameShift.exe"; Description: "{cm:LaunchProgram,FrameShift}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure StopRunningFrameShift();
+var
+  ResultCode: Integer;
+begin
+  // FrameShift minimizes to the system tray on WM_CLOSE, so terminate running instances cleanly
+  // before overwriting binaries during install/upgrade or removing files during uninstall.
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM FrameShift.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Sleep(400);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  StopRunningFrameShift();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  StopRunningFrameShift();
+  Result := True;
+end;

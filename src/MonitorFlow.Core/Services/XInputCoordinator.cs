@@ -197,6 +197,38 @@ public sealed class XInputCoordinator
             }
 
             bool hadExistingControllers = previousSlots.Count > 0 || previousControllers.Count > 0;
+
+            // Reset stale Guide/combo state whenever all controllers disconnect OR Guide is no longer held live.
+            // Without this, powering off an Xbox controller while holding Home leaves _wasGuideDown = true
+            // once PollShortcutAsync stops running (ConnectedControllerCount == 0), permanently blocking
+            // prompts on every subsequent power-on!
+            bool noControllersNow = currentSlots.Count == 0 && currentControllers.Count == 0;
+            if (noControllersNow)
+            {
+                if (_wasGuideDown && _guideDownSinceUtc != DateTimeOffset.MinValue &&
+                    (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
+                {
+                    _lastGuidePowerOffHoldUtc = now;
+                }
+                _wasGuideDown = false;
+                _guideDownSinceUtc = DateTimeOffset.MinValue;
+                _wasComboDown = false;
+            }
+            else if (_wasGuideDown)
+            {
+                bool guideHeldLive = currentSlots.Count > 0 && _xInputService.GetAnyPressedButtons().HasFlag(XInputButtons.Guide);
+                if (!guideHeldLive)
+                {
+                    if (_guideDownSinceUtc != DateTimeOffset.MinValue &&
+                        (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
+                    {
+                        _lastGuidePowerOffHoldUtc = now;
+                    }
+                    _wasGuideDown = false;
+                    _guideDownSinceUtc = DateTimeOffset.MinValue;
+                }
+            }
+
             bool guideLongHoldActive = (now - _lastGuidePowerOffHoldUtc).TotalMilliseconds < HomePowerOffGraceMs
                 || (_wasGuideDown && _guideDownSinceUtc != DateTimeOffset.MinValue && (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs);
 

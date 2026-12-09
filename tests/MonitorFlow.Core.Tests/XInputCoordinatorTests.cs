@@ -702,4 +702,46 @@ public sealed class XInputCoordinatorTests
         Assert.False(XInputCoordinator.IsTriggerControllerConnected(xinput, "BT-XBOX-TV", 1));
         Assert.True(XInputCoordinator.IsTriggerControllerConnected(xinput, "BT-OTHER-PAD", 0));
     }
+
+    [Fact]
+    public async Task PoweringOffXboxViaHomeButton_ThenReconnectingAfterGracePeriod_ShowsPromptNormally()
+    {
+        var (xinput, _, applier, coord, config) = CreateScenario();
+        var now = new DateTimeOffset(2026, 12, 8, 21, 37, 0, TimeSpan.FromHours(-6));
+        coord.UtcNowProvider = () => now;
+
+        var xboxPad = new ControllerDeviceInfo("BT-XBOX-HOME", "Xbox One Game Controller", 0x045E, 0x0B00, 0, ControllerGlyphStyle.Xbox, true);
+        await applier.ApplyProfileAsync(config.Profiles[0], wasAutomatic: false);
+        coord.Initialize();
+
+        // 1. First power-on works
+        xinput.Controllers.Add(xboxPad);
+        xinput.Connected.Add(0);
+        XInputPromptRequest? firstPrompt = null;
+        await coord.PollAsync(config, (req, _) => { firstPrompt = req; return Task.FromResult<DisplayProfile?>(null); });
+        Assert.NotNull(firstPrompt);
+
+        // 2. User holds Xbox Home button for 2.5s until the controller powers off (PollShortcutAsync stops running when count hits 0!)
+        now = now.AddSeconds(30);
+        xinput.Pressed = XInputButtons.Guide;
+        await coord.PollShortcutAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+        now = now.AddSeconds(2.5);
+        await coord.PollShortcutAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+
+        // Controller powers off while Guide is still reported held (exact real hardware behavior!)
+        xinput.Controllers.Clear();
+        xinput.Connected.Clear();
+        xinput.Pressed = XInputButtons.None;
+        await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+
+        // 3. 15 seconds later, user turns the controller back on -> MUST show prompt normally (not stuck!)
+        now = now.AddSeconds(15);
+        xinput.Controllers.Add(xboxPad);
+        xinput.Connected.Add(0);
+        XInputPromptRequest? secondPrompt = null;
+        await coord.PollAsync(config, (req, _) => { secondPrompt = req; return Task.FromResult<DisplayProfile?>(null); });
+
+        Assert.NotNull(secondPrompt);
+        Assert.Equal("tv", secondPrompt!.TargetProfile.Id);
+    }
 }

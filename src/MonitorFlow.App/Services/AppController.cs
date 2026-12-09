@@ -52,13 +52,15 @@ public sealed class AppController : IDisposable
     {
         _dispatcher = dispatcher;
 
-        Logger = new ActivityLogger();
+        ConfigStore = new ConfigStore();
+        string? configDir = Path.GetDirectoryName(ConfigStore.ConfigFilePath);
+        string? activityLogPath = string.IsNullOrWhiteSpace(configDir) ? null : Path.Combine(configDir, "activity.log");
+        Logger = new ActivityLogger(activityLogPath);
         HdrService = new HdrService();
         ColorProfileService = new ColorProfileService();
         DisplayService = new DisplayService(HdrService, ColorProfileService);
         AudioService = new AudioService();
         AppActionService = new AppActionService();
-        ConfigStore = new ConfigStore();
         StartupService = new StartupService();
         XInputService = new XInputService();
         SoundService = new SoundService();
@@ -112,7 +114,8 @@ public sealed class AppController : IDisposable
 
         if (startMinimized)
         {
-            // Fast non-blocking background initialization when launched at Windows logon
+            // Fast non-blocking background initialization when launched at Windows logon;
+            // start polling loops only AFTER baseline state is captured so boot transitions never fire rules falsely.
             _ = Task.Run(() =>
             {
                 try
@@ -123,9 +126,21 @@ public sealed class AppController : IDisposable
                     RuleEngine.Initialize(Config);
                     ProcessRuleEngine.Initialize();
                     XInputCoordinator.Initialize();
+                    GamingModeCoordinator.Initialize(Config);
                     _dispatcher.TryEnqueue(SyncHostBindings);
                 }
-                catch { }
+                catch (Exception ex)
+                {
+                    Logger.Log(ActivityLevel.Warning, "Sistema", $"Error durante inicialización en segundo plano: {ex.Message}");
+                }
+                finally
+                {
+                    if (!_disposed && !_lifecycleCts.IsCancellationRequested)
+                    {
+                        _ = RunPollFallbackLoopAsync(_lifecycleCts.Token);
+                        _ = RunXInputPollLoopAsync(_lifecycleCts.Token);
+                    }
+                }
             });
         }
         else
@@ -136,6 +151,7 @@ public sealed class AppController : IDisposable
             RuleEngine.Initialize(Config);
             ProcessRuleEngine.Initialize();
             XInputCoordinator.Initialize();
+            GamingModeCoordinator.Initialize(Config);
             if (!ConfigStore.LastLoadFailed)
             {
                 SaveConfigInternal(persistOnly: true);
@@ -145,10 +161,10 @@ public sealed class AppController : IDisposable
             // Silently upgrade legacy HKCU\Run startup to zero-delay LogonTrigger & keep local SSD mirror updated
             string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FrameShift.exe");
             _ = Task.Run(() => StartupService.UpgradeAndSyncIfEnabled(exePath));
-        }
 
-        _ = RunPollFallbackLoopAsync(_lifecycleCts.Token);
-        _ = RunXInputPollLoopAsync(_lifecycleCts.Token);
+            _ = RunPollFallbackLoopAsync(_lifecycleCts.Token);
+            _ = RunXInputPollLoopAsync(_lifecycleCts.Token);
+        }
 
         Logger.Log(ActivityLevel.Success, "Sistema", "FrameShift listo y vigilando pantallas y controles.");
     }

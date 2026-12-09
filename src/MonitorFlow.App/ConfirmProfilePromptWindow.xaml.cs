@@ -498,6 +498,15 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         double deltaMs = Math.Clamp((now - _lastTickUtc).TotalMilliseconds, 0, 250);
         _lastTickUtc = now;
 
+        // If the specific controller that triggered the auto-switch countdown disconnects mid-countdown
+        // (even while another controller remains connected), cancel immediately and close the overlay!
+        if (_autoConfirmOnTimeout &&
+            !XInputCoordinator.IsTriggerControllerConnected(_xInputService, _request.TriggerControllerDeviceId, _request.ControllerSlot))
+        {
+            Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+            return;
+        }
+
         bool holdingConfirm = false;
         var buttons = _xInputService.GetAnyPressedButtons();
 
@@ -576,7 +585,9 @@ public sealed partial class ConfirmProfilePromptWindow : Window
 
             if (_remainingTimeoutMs <= 0)
             {
-                if (_autoConfirmOnTimeout && IsCurrentProfileSelectable)
+                if (_autoConfirmOnTimeout &&
+                    IsCurrentProfileSelectable &&
+                    XInputCoordinator.IsTriggerControllerConnected(_xInputService, _request.TriggerControllerDeviceId, _request.ControllerSlot))
                 {
                     Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
                 }

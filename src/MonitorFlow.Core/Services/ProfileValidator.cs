@@ -88,6 +88,90 @@ public static class ProfileValidator
     }
 
     /// <summary>
+    /// Devuelve true si TODOS los monitores marcados como Enable en el perfil están físicamente disponibles.
+    /// </summary>
+    public static bool AreAllEnabledMonitorsAvailable(
+        DisplayProfile profile,
+        IReadOnlyList<MonitorInfo> liveMonitors)
+        => GetUnavailableEnabledMonitors(profile, liveMonitors).Count == 0;
+
+    /// <summary>
+    /// Devuelve el conjunto de IDs de perfiles que tienen al menos un monitor Enable no disponible ahora mismo.
+    /// </summary>
+    public static HashSet<string> GetUnavailableProfileIds(
+        IReadOnlyList<DisplayProfile> profiles,
+        IReadOnlyList<MonitorInfo> liveMonitors)
+    {
+        var unavailable = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var profile in profiles)
+        {
+            if (!AreAllEnabledMonitorsAvailable(profile, liveMonitors))
+            {
+                unavailable.Add(profile.Id);
+            }
+        }
+        return unavailable;
+    }
+
+    /// <summary>
+    /// Busca el siguiente índice seleccionable avanzando en la dirección indicada (+1 o -1)
+    /// y saltándose los perfiles deshabilitados (sin monitor disponible).
+    /// Devuelve -1 si ningún perfil de la lista está disponible.
+    /// </summary>
+    public static int FindNextSelectableProfileIndex(
+        IReadOnlyList<DisplayProfile> profiles,
+        int currentIndex,
+        int direction,
+        IReadOnlySet<string> disabledProfileIds)
+    {
+        if (profiles.Count == 0) return -1;
+
+        int step = direction < 0 ? -1 : 1;
+        int start = currentIndex < 0 || currentIndex >= profiles.Count
+            ? (step > 0 ? -1 : 0)
+            : currentIndex;
+
+        for (int offset = 1; offset <= profiles.Count; offset++)
+        {
+            int candidate = ((start + (step * offset)) % profiles.Count + profiles.Count) % profiles.Count;
+            if (!disabledProfileIds.Contains(profiles[candidate].Id))
+            {
+                return candidate;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// Elige el siguiente perfil disponible distinto al activo (saltando perfiles con pantallas apagadas/desconectadas).
+    /// </summary>
+    public static DisplayProfile? PickNextAvailableProfile(
+        IReadOnlyList<DisplayProfile> profiles,
+        string? activeProfileId,
+        IReadOnlyList<MonitorInfo> liveMonitors)
+    {
+        if (profiles.Count == 0) return null;
+
+        var unavailable = GetUnavailableProfileIds(profiles, liveMonitors);
+        int activeIdx = -1;
+        if (!string.IsNullOrWhiteSpace(activeProfileId))
+        {
+            for (int i = 0; i < profiles.Count; i++)
+            {
+                if (string.Equals(profiles[i].Id, activeProfileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    activeIdx = i;
+                    break;
+                }
+            }
+        }
+
+        int nextIdx = FindNextSelectableProfileIndex(profiles, activeIdx, direction: +1, unavailable);
+        return nextIdx >= 0 ? profiles[nextIdx] : null;
+    }
+
+    /// <summary>
     /// Devuelve monitores conocidos previamente que no están conectados/disponibles físicamente ahora.
     /// </summary>
     public static IReadOnlyList<KnownMonitorRecord> GetOfflineKnownMonitors(

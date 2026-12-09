@@ -28,6 +28,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private readonly Func<bool> _playSoundsProvider;
     private readonly XInputPromptRequest _request;
     private readonly List<DisplayProfile> _profiles;
+    private readonly HashSet<string> _unavailableProfileIds;
     private readonly bool _isPlayStation;
     private int _currentIndex;
 
@@ -70,6 +71,10 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             ? request.AvailableProfiles.ToList()
             : [request.TargetProfile];
 
+        _unavailableProfileIds = request.UnavailableProfileIds is not null
+            ? new HashSet<string>(request.UnavailableProfileIds, StringComparer.OrdinalIgnoreCase)
+            : ProfileValidator.GetUnavailableProfileIds(_profiles, App.Controller.CurrentMonitors);
+
         _currentIndex = _profiles.FindIndex(p => string.Equals(p.Id, request.TargetProfile.Id, StringComparison.OrdinalIgnoreCase));
         if (_currentIndex < 0)
         {
@@ -77,8 +82,20 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             _currentIndex = 0;
         }
 
+        // If the requested initial profile has an offline/missing monitor, skip straight to the first available profile
+        if (_unavailableProfileIds.Contains(_profiles[_currentIndex].Id))
+        {
+            int fallbackIdx = ProfileValidator.FindNextSelectableProfileIndex(_profiles, _currentIndex, direction: +1, _unavailableProfileIds);
+            if (fallbackIdx >= 0)
+            {
+                _currentIndex = fallbackIdx;
+            }
+        }
+
         InitializeComponent();
         OuterFrame.RequestedTheme = App.Controller.ThemeService.EffectiveElementTheme;
+
+        int selectableCount = _profiles.Count(p => !_unavailableProfileIds.Contains(p.Id));
 
         // Adapt button glyphs to Xbox (A / B) or PlayStation (✕ / ○)
         ConfirmGlyphText.Text = _isPlayStation ? "✕" : "A";
@@ -89,12 +106,12 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         {
             ConfirmButtonLabel.Text = Loc.T("Hud.SwitchNow");
             ConfirmGlyphContainer.Visibility = Visibility.Collapsed;
-            ShortcutHintText.Text = _profiles.Count > 1 ? Loc.T("Hud.HintKeyboardMulti") : Loc.T("Hud.HintKeyboardSingle");
+            ShortcutHintText.Text = selectableCount > 1 ? Loc.T("Hud.HintKeyboardMulti") : Loc.T("Hud.HintKeyboardSingle");
         }
         else
         {
             ConfirmButtonLabel.Text = Loc.T("Hud.SwitchHold");
-            ShortcutHintText.Text = _profiles.Count > 1
+            ShortcutHintText.Text = selectableCount > 1
                 ? (_isPlayStation ? Loc.T("Hud.HintPsMulti") : Loc.T("Hud.HintXboxMulti"))
                 : (_isPlayStation ? Loc.T("Hud.HintPsSingle") : Loc.T("Hud.HintXboxSingle"));
         }
@@ -124,16 +141,35 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _tickTimer.Start();
     }
 
+    private bool IsCurrentProfileSelectable =>
+        _profiles.Count > 0 && !_unavailableProfileIds.Contains(CurrentProfile.Id);
+
     public void CycleToNextProfile()
     {
         if (_completed || _profiles.Count <= 1) return;
 
-        SelectProfileIndex((_currentIndex + 1) % _profiles.Count, playSound: true);
+        int next = ProfileValidator.FindNextSelectableProfileIndex(_profiles, _currentIndex, direction: +1, _unavailableProfileIds);
+        if (next >= 0 && next != _currentIndex)
+        {
+            SelectProfileIndex(next, playSound: true);
+        }
+    }
+
+    public void CycleToPreviousProfile()
+    {
+        if (_completed || _profiles.Count <= 1) return;
+
+        int prev = ProfileValidator.FindNextSelectableProfileIndex(_profiles, _currentIndex, direction: -1, _unavailableProfileIds);
+        if (prev >= 0 && prev != _currentIndex)
+        {
+            SelectProfileIndex(prev, playSound: true);
+        }
     }
 
     private void SelectProfileIndex(int index, bool playSound)
     {
         if (_completed || index < 0 || index >= _profiles.Count || index == _currentIndex) return;
+        if (_unavailableProfileIds.Contains(_profiles[index].Id)) return;
 
         _currentIndex = index;
         _remainingTimeoutMs = _totalTimeoutMs;
@@ -163,6 +199,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         RenderMiniMonitorDiagram(CurrentProfile);
 
         var profile = CurrentProfile;
+        ConfirmButton.IsEnabled = IsCurrentProfileSelectable;
         AudioSummaryText.Text = !string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceName)
             ? Loc.F("Hud.AudioPrefix", profile.DefaultAudioDeviceName)
             : Loc.T("Hud.AudioNone");
@@ -178,14 +215,20 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         ProfileTabsPanel.Children.Clear();
         var palette = App.Controller.DynamicAccent.CurrentPalette;
 
+        var liveMonitors = App.Controller.CurrentMonitors;
+
         for (int i = 0; i < _profiles.Count; i++)
         {
             int capturedIdx = i;
-            bool isSelected = i == _currentIndex;
+            var prof = _profiles[i];
+            bool isUnavailable = _unavailableProfileIds.Contains(prof.Id);
+            bool isSelected = i == _currentIndex && !isUnavailable;
 
             var tab = new Button
             {
-                Content = _profiles[i].Name,
+                Content = isUnavailable ? $"{prof.Name} ⚠" : prof.Name,
+                IsEnabled = !isUnavailable,
+                Opacity = isUnavailable ? 0.45 : 1.0,
                 FontSize = 12,
                 FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
                 Padding = new Thickness(10, 4, 10, 4),
@@ -197,14 +240,30 @@ public sealed partial class ConfirmProfilePromptWindow : Window
                     : Colors.Transparent),
                 BorderBrush = new SolidColorBrush(isSelected
                     ? palette.AccentBorder
-                    : Colors.Transparent),
+                    : isUnavailable
+                        ? Color.FromArgb(95, 245, 158, 11)
+                        : Colors.Transparent),
                 BorderThickness = new Thickness(1),
                 Foreground = isSelected
                     ? (Brush)Application.Current.Resources["GraphitePrimaryTextBrush"]
                     : (Brush)Application.Current.Resources["GraphiteMutedTextBrush"]
             };
 
-            tab.Click += (_, _) => SelectProfileIndex(capturedIdx, playSound: true);
+            if (isUnavailable)
+            {
+                var missing = ProfileValidator.GetUnavailableEnabledMonitors(prof, liveMonitors);
+                if (missing.Count > 0)
+                {
+                    string missingNames = string.Join(", ", missing.Select(e =>
+                        string.IsNullOrWhiteSpace(e.MonitorFriendlyName) ? e.MonitorId : e.MonitorFriendlyName));
+                    ToolTipService.SetToolTip(tab, Loc.F("Monitors.ProfileMissingTip", missingNames));
+                }
+            }
+            else
+            {
+                tab.Click += (_, _) => SelectProfileIndex(capturedIdx, playSound: true);
+            }
+
             ProfileTabsPanel.Children.Add(tab);
         }
     }
@@ -234,16 +293,15 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         }
 
         bool isLight = App.Controller.ThemeService.IsLightTheme;
-        var liveMonitors = App.Controller.CurrentMonitors;
+        var availableLive = App.Controller.CurrentMonitors.Where(l => l.IsAvailable).ToList();
 
         for (int i = 0; i < monitors.Count; i++)
         {
             var m = monitors[i];
             bool active = m.Action == MonitorAction.Enable;
             bool primary = active && m.IsPrimary;
-            bool isPhysicallyUnavailable = active && !liveMonitors.Any(live =>
-                live.IsAvailable &&
-                live.Matches(m.MonitorId, m.EdidManufactureId, m.EdidProductCodeId));
+            bool isPhysicallyUnavailable = active &&
+                MonitorMatchResolver.FindMonitorForEntry(m, availableLive, profile.Monitors) is null;
 
             MiniDiagramGrid.ColumnDefinitions.Add(new ColumnDefinition
             {
@@ -447,8 +505,8 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             }
             else
             {
-                // ONLY A (Xbox) / Cross ✕ (PlayStation) confirms — held for 3.0 seconds
-                if (buttons.HasFlag(XInputButtons.A))
+                // ONLY A (Xbox) / Cross ✕ (PlayStation) confirms — held for 2.0 seconds (only when profile is available)
+                if (buttons.HasFlag(XInputButtons.A) && IsCurrentProfileSelectable)
                 {
                     holdingConfirm = true;
                     _holdElapsedMs += deltaMs;
@@ -502,8 +560,11 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         ConfirmButton.BorderBrush = (Brush)Application.Current.Resources["GraphiteBorderBrush"];
     }
 
-    private void ConfirmButton_Click(object sender, RoutedEventArgs e) =>
+    private void ConfirmButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (!IsCurrentProfileSelectable) return;
         Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+    }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) =>
         Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
@@ -513,7 +574,10 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         if (e.Key == VirtualKey.Enter)
         {
             e.Handled = true;
-            Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+            if (IsCurrentProfileSelectable)
+            {
+                Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+            }
         }
         else if (e.Key == VirtualKey.Escape)
         {
@@ -528,10 +592,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         else if (e.Key == VirtualKey.Left)
         {
             e.Handled = true;
-            if (_profiles.Count > 1)
-            {
-                SelectProfileIndex((_currentIndex - 1 + _profiles.Count) % _profiles.Count, playSound: true);
-            }
+            CycleToPreviousProfile();
         }
     }
 

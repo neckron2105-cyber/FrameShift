@@ -9,7 +9,8 @@ public sealed record XInputPromptRequest(
     bool AllowGamepadConfirm,
     string? CustomHeader = null,
     IReadOnlyList<DisplayProfile>? AvailableProfiles = null,
-    ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox);
+    ControllerGlyphStyle GlyphStyle = ControllerGlyphStyle.Xbox,
+    IReadOnlySet<string>? UnavailableProfileIds = null);
 
 public sealed class SecondaryControllerConflictEventArgs : EventArgs
 {
@@ -558,6 +559,7 @@ public sealed class XInputCoordinator
 
     private DisplayProfile? PickToggleDestinationProfile(AppConfig config)
     {
+        var liveMonitors = _displayService.GetMonitors(includeModes: false);
         var trigger = config.XInputTrigger;
         var tvProfile = config.Profiles.FirstOrDefault(p => p.Id == trigger.TargetProfileId)
             ?? config.Profiles.FirstOrDefault();
@@ -570,19 +572,32 @@ public sealed class XInputCoordinator
 
         if (currentlyOnTarget)
         {
-            return ResolveAlternateProfile(config, tvProfile.Id) ?? _previousCapturedSnapshot;
+            return ResolveAlternateProfile(config, tvProfile.Id, liveMonitors) ?? _previousCapturedSnapshot;
         }
 
-        return tvProfile;
+        if (ProfileValidator.AreAllEnabledMonitorsAvailable(tvProfile, liveMonitors))
+        {
+            return tvProfile;
+        }
+
+        // Target profile has missing monitor(s) -> skip to next available profile
+        return ProfileValidator.PickNextAvailableProfile(config.Profiles, _profileApplier.ActiveProfileId, liveMonitors)
+            ?? tvProfile;
     }
 
-    private DisplayProfile? ResolveAlternateProfile(AppConfig config, string? excludeProfileId)
+    private DisplayProfile? ResolveAlternateProfile(
+        AppConfig config,
+        string? excludeProfileId,
+        IReadOnlyList<MonitorInfo>? liveMonitors = null)
     {
+        liveMonitors ??= _displayService.GetMonitors(includeModes: false);
         var trigger = config.XInputTrigger;
         if (!string.IsNullOrWhiteSpace(trigger.RevertProfileId))
         {
             var explicitRevert = config.Profiles.FirstOrDefault(p => p.Id == trigger.RevertProfileId);
-            if (explicitRevert is not null && !string.Equals(explicitRevert.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase))
+            if (explicitRevert is not null &&
+                !string.Equals(explicitRevert.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase) &&
+                ProfileValidator.AreAllEnabledMonitorsAvailable(explicitRevert, liveMonitors))
             {
                 return explicitRevert;
             }
@@ -592,10 +607,16 @@ public sealed class XInputCoordinator
             !string.Equals(_previousProfileId, excludeProfileId, StringComparison.OrdinalIgnoreCase))
         {
             var prev = config.Profiles.FirstOrDefault(p => p.Id == _previousProfileId);
-            if (prev is not null) return prev;
+            if (prev is not null && ProfileValidator.AreAllEnabledMonitorsAvailable(prev, liveMonitors))
+            {
+                return prev;
+            }
         }
 
-        return config.Profiles.FirstOrDefault(p => !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase));
+        return config.Profiles.FirstOrDefault(p =>
+                   !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase) &&
+                   ProfileValidator.AreAllEnabledMonitorsAvailable(p, liveMonitors))
+            ?? config.Profiles.FirstOrDefault(p => !string.Equals(p.Id, excludeProfileId, StringComparison.OrdinalIgnoreCase));
     }
 
     private bool IsProfileCurrentlyMatchingLiveMonitors(DisplayProfile profile)
@@ -628,14 +649,21 @@ public sealed class XInputCoordinator
             _promptInFlight = true;
             try
             {
+                var liveMonitors = _displayService.GetMonitors(includeModes: false);
+                var unavailableIds = ProfileValidator.GetUnavailableProfileIds(config.Profiles, liveMonitors);
+                var targetForPrompt = unavailableIds.Contains(initialProfile.Id)
+                    ? (ProfileValidator.PickNextAvailableProfile(config.Profiles, _profileApplier.ActiveProfileId, liveMonitors) ?? initialProfile)
+                    : initialProfile;
+
                 var request = new XInputPromptRequest(
                     ControllerSlot: slot,
-                    TargetProfile: initialProfile,
+                    TargetProfile: targetForPrompt,
                     TimeoutSeconds: Math.Clamp(trigger.PromptTimeoutSeconds, 5, 60),
                     AllowGamepadConfirm: trigger.AllowGamepadConfirm,
                     CustomHeader: customHeader,
                     AvailableProfiles: config.Profiles.ToList(),
-                    GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot));
+                    GlyphStyle: overrideGlyphStyle ?? _xInputService.GetControllerStyle(slot),
+                    UnavailableProfileIds: unavailableIds);
 
                 chosenProfile = await promptUserAsync(request, ct);
             }

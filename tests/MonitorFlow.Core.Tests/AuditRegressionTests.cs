@@ -739,4 +739,95 @@ public sealed class AuditRegressionTests
             try { Directory.Delete(tempDir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void ProfileValidator_DisablesAndSkipsUnavailableProfiles_ForwardAndBackward()
+    {
+        var liveMonitors = new List<MonitorInfo>
+        {
+            new() { MonitorId = "MAG", FriendlyName = "Desk Monitor", IsAvailable = true, IsActive = true, IsPrimary = true },
+            new() { MonitorId = "TV", FriendlyName = "Living Room TV", IsAvailable = true, IsActive = false }
+            // "G85SB" is physically disconnected / powered off
+        };
+
+        var pWork = new DisplayProfile { Id = "work", Name = "Desk", Monitors = [new() { MonitorId = "MAG", Action = MonitorAction.Enable, IsPrimary = true }] };
+        var pGame = new DisplayProfile
+        {
+            Id = "game",
+            Name = "Dual Gaming",
+            Monitors =
+            [
+                new() { MonitorId = "MAG", Action = MonitorAction.Enable, IsPrimary = true },
+                new() { MonitorId = "G85SB", Action = MonitorAction.Enable }
+            ]
+        };
+        var pTv = new DisplayProfile { Id = "tv", Name = "Living Room", Monitors = [new() { MonitorId = "TV", Action = MonitorAction.Enable, IsPrimary = true }] };
+        var profiles = new List<DisplayProfile> { pWork, pGame, pTv };
+
+        var unavailable = ProfileValidator.GetUnavailableProfileIds(profiles, liveMonitors);
+        Assert.Single(unavailable);
+        Assert.Contains("game", unavailable);
+
+        // Cycling forward from work (0) MUST skip game (1) and land on tv (2)
+        Assert.Equal(2, ProfileValidator.FindNextSelectableProfileIndex(profiles, 0, +1, unavailable));
+        // Cycling backward from tv (2) MUST skip game (1) and land on work (0)
+        Assert.Equal(0, ProfileValidator.FindNextSelectableProfileIndex(profiles, 2, -1, unavailable));
+        // PickNextAvailableProfile from work MUST pick tv (skipping game)
+        Assert.Equal("tv", ProfileValidator.PickNextAvailableProfile(profiles, "work", liveMonitors)?.Id);
+
+        // Edge case: when NO monitors are available, returns -1 and null safely
+        var allUnavailable = ProfileValidator.GetUnavailableProfileIds(profiles, []);
+        Assert.Equal(3, allUnavailable.Count);
+        Assert.Equal(-1, ProfileValidator.FindNextSelectableProfileIndex(profiles, 0, +1, allUnavailable));
+        Assert.Null(ProfileValidator.PickNextAvailableProfile(profiles, "work", []));
+    }
+
+    [Fact]
+    public async Task XInputCoordinator_PromptSkipsUnavailableTargetProfile_AndReportsUnavailableIds()
+    {
+        var display = new StubDisplayService
+        {
+            Monitors =
+            [
+                new MonitorInfo { MonitorId = "MAG", IsAvailable = true, IsActive = true, IsPrimary = true },
+                new MonitorInfo { MonitorId = "TV", IsAvailable = true, IsActive = false }
+            ]
+        };
+        var applier = new ProfileApplier(display, new StubHdr(), new FailingAudio(), new StubApps(), new ActivityLogger()) { PostDisplaySettleDelayMs = 0 };
+        var xinput = new StubXInput();
+        var coord = new XInputCoordinator(xinput, display, new FailingAudio(), applier, new ActivityLogger());
+
+        var pWork = new DisplayProfile { Id = "work", Name = "Desk", Monitors = [new() { MonitorId = "MAG", Action = MonitorAction.Enable, IsPrimary = true }] };
+        var pOffline = new DisplayProfile { Id = "offline", Name = "Offline OLED", Monitors = [new() { MonitorId = "OLED_OFF", Action = MonitorAction.Enable, IsPrimary = true }] };
+        var pTv = new DisplayProfile { Id = "tv", Name = "Living Room", Monitors = [new() { MonitorId = "TV", Action = MonitorAction.Enable, IsPrimary = true }] };
+
+        var config = new AppConfig
+        {
+            Profiles = [pWork, pOffline, pTv],
+            XInputTrigger = new XInputTriggerSettings
+            {
+                IsEnabled = true,
+                TargetProfileId = "offline",
+                AskConfirmation = true
+            }
+        };
+
+        await applier.ApplyProfileAsync(pWork);
+        coord.Initialize();
+
+        xinput.Slots.Add(0);
+        xinput.Controllers.Add(new ControllerDeviceInfo("PAD_1", "Xbox Controller", 0x045E, 0x0B00, 0, ControllerGlyphStyle.Xbox, false));
+
+        XInputPromptRequest? captured = null;
+        await coord.PollAsync(config, (req, _) =>
+        {
+            captured = req;
+            return Task.FromResult<DisplayProfile?>(null);
+        });
+
+        Assert.NotNull(captured);
+        Assert.NotNull(captured!.UnavailableProfileIds);
+        Assert.Contains("offline", captured.UnavailableProfileIds!);
+        Assert.Equal("tv", captured.TargetProfile.Id);
+    }
 }

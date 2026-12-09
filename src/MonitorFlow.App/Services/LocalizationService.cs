@@ -370,6 +370,19 @@ public static class Loc
         ["Settings.ImportSuccess"] = "Configuración importada correctamente.",
         ["Settings.ImportAppsPaused"] = "Configuración importada. Se pausaron {0} acción(es) de apps por seguridad; revísalas en Perfiles antes de activarlas.",
 
+        ["Settings.AboutSection"] = "Acerca de FrameShift",
+        ["Settings.AboutDesc"] = "Gestor nativo de pantallas, TV de sala, HDR, audio, Modo Consola y controles para Windows 11.",
+        ["Settings.AboutLicense"] = "Licencia MIT · © 2026 neckron2105-cyber",
+        ["Settings.CheckUpdates"] = "Buscar actualizaciones",
+        ["Settings.CheckingUpdates"] = "Comprobando última versión en GitHub Releases...",
+        ["Settings.UpToDate"] = "✓ Estás en la última versión disponible (v{0}).",
+        ["Settings.UpdateAvailable"] = "Nueva versión disponible: v{0} (instalada: v{1}).",
+        ["Settings.UpdateCheckFailed"] = "No se pudo consultar GitHub Releases ({0}). Puedes abrir la página de versiones manualmente.",
+        ["Settings.OpenDownload"] = "Descargar versión",
+        ["Settings.AboutReleases"] = "Ver actualizaciones",
+        ["Settings.AboutSupport"] = "Soporte y reportes",
+        ["Settings.AboutGuide"] = "Guía de uso",
+
         // Console Mode (Steam Big Picture / Xbox Game Mode)
         ["Settings.ConsoleSection"] = "Modo Consola (Steam Big Picture y Xbox Game Mode)",
         ["Settings.DetectSteamTitle"] = "Detectar Steam Big Picture automáticamente",
@@ -765,6 +778,19 @@ public static class Loc
         ["Settings.ImportJson"] = "Import JSON...",
         ["Settings.ImportSuccess"] = "Configuration imported successfully.",
         ["Settings.ImportAppsPaused"] = "Configuration imported. {0} app action(s) were disabled for safety; review and re-enable them in Profiles.",
+
+        ["Settings.AboutSection"] = "About FrameShift",
+        ["Settings.AboutDesc"] = "Native Windows 11 display, living-room TV, HDR, audio, Console Mode, and gamepad profile manager.",
+        ["Settings.AboutLicense"] = "MIT License · © 2026 neckron2105-cyber",
+        ["Settings.CheckUpdates"] = "Check for updates",
+        ["Settings.CheckingUpdates"] = "Checking GitHub Releases for the latest version...",
+        ["Settings.UpToDate"] = "✓ You are up to date (v{0}).",
+        ["Settings.UpdateAvailable"] = "New version available: v{0} (installed: v{1}).",
+        ["Settings.UpdateCheckFailed"] = "Could not reach GitHub Releases ({0}). You can open the Releases page manually.",
+        ["Settings.OpenDownload"] = "Download update",
+        ["Settings.AboutReleases"] = "Releases & updates",
+        ["Settings.AboutSupport"] = "Support & issues",
+        ["Settings.AboutGuide"] = "How to use",
 
         // Console Mode (Steam Big Picture / Xbox Game Mode)
         ["Settings.ConsoleSection"] = "Console Mode (Steam Big Picture & Xbox Game Mode)",

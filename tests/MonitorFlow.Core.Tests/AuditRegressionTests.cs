@@ -830,4 +830,30 @@ public sealed class AuditRegressionTests
         Assert.Contains("offline", captured.UnavailableProfileIds!);
         Assert.Equal("tv", captured.TargetProfile.Id);
     }
+
+    [Fact]
+    public void UpdateCheckService_ParsesVersionsAndValidatesReleaseUrls()
+    {
+        Assert.Equal("1.0.3", UpdateCheckService.NormalizeVersionString("v1.0.3+abcdef"));
+        Assert.Equal("1.0.3", UpdateCheckService.NormalizeVersionString("1.0.3.0"));
+        Assert.True(UpdateCheckService.IsNewerVersion("1.0.2", "v1.0.3"));
+        Assert.False(UpdateCheckService.IsNewerVersion("1.0.3", "v1.0.3"));
+        Assert.False(UpdateCheckService.IsNewerVersion("1.0.4", "v1.0.3"));
+
+        var newer = UpdateCheckService.ParseLatestReleaseJson(
+            """{"tag_name":"v1.1.0","html_url":"https://github.com/neckron2105-cyber/FrameShift/releases/tag/v1.1.0"}""",
+            "1.0.3");
+        Assert.True(newer.Succeeded);
+        Assert.True(newer.UpdateAvailable);
+        Assert.Equal("1.1.0", newer.LatestVersion);
+        Assert.Equal("https://github.com/neckron2105-cyber/FrameShift/releases/tag/v1.1.0", newer.ReleaseUrl);
+
+        // Untrusted external html_url MUST fall back safely to official ReleasesUrl
+        var untrusted = UpdateCheckService.ParseLatestReleaseJson(
+            """{"tag_name":"v1.0.3","html_url":"https://evil.example.com/fake"}""",
+            "1.0.3");
+        Assert.True(untrusted.Succeeded);
+        Assert.False(untrusted.UpdateAvailable);
+        Assert.Equal(UpdateCheckService.ReleasesUrl, untrusted.ReleaseUrl);
+    }
 }

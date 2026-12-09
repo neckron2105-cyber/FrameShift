@@ -7,6 +7,7 @@ All notable changes to **FrameShift** will be documented in this file.
 ### UX Improvements
 - **Disable & skip profiles with offline displays:** Profiles with any powered-off or disconnected required display are now disabled (`IsEnabled = false` / `MF_GRAYED` with `⚠` and tooltip) across the floating Quick Switcher, Controller Overlay, Quick Profile Bar, and System Tray, and are automatically skipped when cycling forward/backward (`Ctrl + Alt + P`, `Tab` / arrow keys, or `LB + RB + View`).
 - **5-second cancel countdown for auto-switch controllers:** Turning on a controller configured for automatic profile switching now shows a 5-second auto-confirm countdown overlay (`AutoConfirmOnTimeout = true`) so you can press `B` / `○`, `Esc`, or click **Cancel switch** to abort — or let it reach `0s` (or press `A` / `✕`) to switch automatically.
+- **About & Updates section in Settings:** Displays the FrameShift logo, running version badge, MIT license info, on-demand **Check for updates** button (queries GitHub Releases only when clicked), and direct links to Releases, Support/Issues, How to Use Guide, and GitHub.
 
 ## [1.0.2] - 2026-12-08
 

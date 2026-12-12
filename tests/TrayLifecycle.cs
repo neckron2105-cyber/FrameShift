@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using MonitorFlow.App.Services;
@@ -53,6 +54,13 @@ public partial class App
                     throw new InvalidOperationException("Main window should not exist yet.");
             }
 
+            var originalLanguage = Loc.ConfiguredLanguage;
+            foreach (var language in new[] { AppLanguage.Spanish, AppLanguage.English })
+            {
+                Loc.SetLanguage(language);
+                await VerifyBannersAsync();
+            }
+            Loc.SetLanguage(originalLanguage);
             ShowMainWindow();
             if (DispatcherShutdownMode != DispatcherShutdownMode.OnLastWindowClose)
                 throw new InvalidOperationException("Main window did not restore normal close behavior.");
@@ -71,6 +79,90 @@ public partial class App
         {
             ExitApplication();
         }
+    }
+
+    private async Task VerifyBannersAsync()
+    {
+        // These windows render the fixtures directly. No profile is sent to the applier.
+        var tv = new DisplayProfile
+        {
+            Name = Loc.IsEnglish ? "Living Room" : "Modo Sala",
+            DefaultAudioDeviceName = "Denon AVR · HDMI",
+            Monitors =
+            [
+                new() { MonitorId = "desk", Action = MonitorAction.Disconnect },
+                new() { MonitorId = "tv", MonitorFriendlyName = "TV OLED", Action = MonitorAction.Enable,
+                    IsPrimary = true, OverrideDisplaySettings = true, Width = 3840, Height = 2160,
+                    RefreshRateHz = 120, HdrState = HdrAction.Enable },
+                new() { MonitorId = "side", Action = MonitorAction.Disconnect }
+            ]
+        };
+        var other = new DisplayProfile { Name = "Desk" };
+        var offline = new DisplayProfile { Name = "Offline" };
+        var request = new XInputPromptRequest(0, tv, 15, true, "Xbox", [other, tv, offline],
+            UnavailableProfileIds: new HashSet<string> { offline.Id });
+        bool protect = Controller.Config.Settings.ProtectWindowsDisplaySettings;
+        Controller.Config.Settings.ProtectWindowsDisplaySettings = false;
+        var prompt = new ConfirmProfilePromptWindow(_pad, Controller.SoundService, () => false, request);
+        prompt.ShowTopmost();
+        await CaptureAsync(prompt, "controller-prompt");
+        prompt.CycleToNextProfile();
+        if (prompt.CurrentProfile != other) throw new InvalidOperationException("Offline profile not skipped.");
+        prompt.CycleToPreviousProfile();
+        if (prompt.CurrentProfile != tv) throw new InvalidOperationException("Previous profile not selected.");
+        prompt.Close();
+        if (await prompt.ResultTask is not null) throw new InvalidOperationException("Unexpected confirmation.");
+        var pad = new TestGamepad { Connected = true };
+        var automatic = new ConfirmProfilePromptWindow(pad, Controller.SoundService, () => false, request with
+        {
+            GlyphStyle = ControllerGlyphStyle.PlayStation, CustomHeader = "PlayStation",
+            AutoConfirmOnTimeout = true, TriggerControllerDeviceId = "test", TimeoutSeconds = 5
+        });
+        automatic.ShowTopmost();
+        await CaptureAsync(automatic, "controller-auto");
+        if (automatic.ResultTask.IsCompleted) throw new InvalidOperationException("Countdown ended early.");
+        pad.Connected = false;
+        await WaitForAsync(() => automatic.ResultTask.IsCompleted, "disconnect during auto switch");
+        if (await automatic.ResultTask is not null) throw new InvalidOperationException("Applied after disconnect.");
+        Controller.Config.Settings.ProtectWindowsDisplaySettings = protect;
+
+        var hud = new ConsoleNotificationRequest(ActiveConsoleView.XboxGameMode, Loc.T("Hud.ProfileActive"),
+            tv.Name, "4K · 120 Hz · HDR", tv.DefaultAudioDeviceName, DurationMs: 2200);
+        var osd = new ConsoleNotificationWindow(hud);
+        bool closed = false;
+        osd.Closed += (_, _) => closed = true;
+        osd.ShowWithoutStealingFocus();
+        await CaptureAsync(osd, "osd-xbox");
+        const long noActivateAndTransparent = 0x08000000L | 0x20L;
+        var styles = GetWindowLongPtrW(WinRT.Interop.WindowNative.GetWindowHandle(osd), -20).ToInt64();
+        if ((styles & noActivateAndTransparent) != noActivateAndTransparent)
+            throw new InvalidOperationException("OSD can activate or intercept input.");
+        osd.UpdatePayload(hud with { ConsoleView = ActiveConsoleView.SteamBigPicture });
+        await CaptureAsync(osd, "osd-steam");
+        osd.UpdatePayload(hud with { IsWarning = true, SyncStatusText = Loc.T("Hud.Partial"),
+            AudioSpec = Loc.T("Hud.AudioPending") });
+        await CaptureAsync(osd, "osd-warning");
+        osd.UpdatePayload(hud with { IsError = true, SyncStatusText = Loc.T("Hud.Failure") });
+        await CaptureAsync(osd, "osd-error");
+        await WaitForAsync(() => closed, "OSD auto close");
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", ExactSpelling = true)]
+    private static extern IntPtr GetWindowLongPtrW(IntPtr hwnd, int index);
+
+    private static async Task CaptureAsync(Window window, string name)
+    {
+        await Task.Delay(550);
+        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        await bitmap.RenderAsync(window.Content);
+        var px = await bitmap.GetPixelsAsync();
+        using var stream = File.Create(Path.Combine(AppContext.BaseDirectory, name + (Loc.IsEnglish ? ".png" : "-es.png")));
+        var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(
+            Windows.Graphics.Imaging.BitmapEncoder.PngEncoderId, stream.AsRandomAccessStream());
+        encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+            Windows.Graphics.Imaging.BitmapAlphaMode.Premultiplied, (uint)bitmap.PixelWidth,
+            (uint)bitmap.PixelHeight, 96, 96, px.ToArray());
+        await encoder.FlushAsync();
     }
 
     private static async Task WaitForAsync(Func<bool> condition, string step)

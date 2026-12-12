@@ -60,11 +60,11 @@
 
 ### Console Mode & Hardware OSD Telemetry
 - **Automatic Console View Detection:** Detects **Steam Big Picture** and **Xbox App / Windows Game Mode** with optional automatic profile switching and revert on exit—always respecting later manual profile changes.
-- **Non-Intrusive Hardware OSD:** Animated, click-through, non-focus-stealing top-center overlay (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`) displaying active video/audio specs and a live CAD monitor port map (`DP` / `HDMI` / `NO SIG`).
+- **In-game notifications.** A top-center banner shows the profile, switch status, video mode and audio output. Clicks pass through to your game and the banner closes automatically.
 
 ### Xbox (XInput) & PlayStation (DS4 / DualSense) Gamepad Support
-- **Per-Controller Profiles:** Assign different profiles to individual controllers with optional instant auto-switch and custom disconnect revert behavior.
-- **2-Second Hold-to-Confirm Overlay:** Confirm profile switches from the couch by holding `A` / `✕` for 2 seconds, or cycle profiles via `LB + RB + View`.
+- **Per-controller profiles.** Automatic switching gives you 5 seconds to cancel. Choose what happens when each controller disconnects.
+- **Desktop selector.** Preview displays and audio, cycle profiles with `LB + RB + View` or click the counter to open the list. Hold `A` or `✕` for 2 seconds to confirm.
 - **Smart Real-World Guards:** Mid-game battery-death revert protection, multi-controller conflict locking (a second controller connecting will not hijack the active gaming session), and Xbox Home long-press power-off filtering.
 
 ### Native Design & Resilience

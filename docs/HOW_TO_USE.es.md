@@ -87,9 +87,12 @@ Enciende tu control desde el sofá y pasa a la TV sin tocar ratón ni teclado:
 - **Confirmación segura de 2 segundos:** Al conectar un control, aparece un selector flotante sutil. Pulsa **`LB + RB + View`** para alternar perfiles, **mantén `A` / `✕` durante 2 segundos** para confirmar o pulsa **`B` / `○`** para cancelar.
 
 <p align="center">
-  <img src="images/guide/workflow-controller-2s.gif" alt="Animación de confirmación de 2 segundos en control" width="460" />
+  <img src="images/controller-prompt-es.png" alt="Confirmación con control Xbox" width="415" />
+  &nbsp;
+  <img src="images/controller-auto-es.png" alt="Cambio automático con control PlayStation" width="415" />
 </p>
 
+- **Cambio automático.** Tienes 5 segundos para cancelar con `B` o `○`. Si desconectas el control durante la cuenta regresiva, se cancela el cambio.
 - **Perfiles por control individual (`+ Assign controller`):**
   - Asigna un perfil diferente a cada mando (por ejemplo: control Xbox → `Modo Sala` en modo **Automatic (no prompt)**; 8BitDo / PlayStation → `Modo juego` con **Ask to confirm (2s)**).
   - Configura qué hacer al apagar ese mando: *No hacer nada*, *Restaurar el perfil anterior* o *Cambiar a un perfil concreto*.
@@ -110,12 +113,12 @@ Enciende tu control desde el sofá y pasa a la TV sin tocar ratón ni teclado:
 Al activar **Modo Consola**, FrameShift detecta **Steam Big Picture** y **Xbox App / Modo de Juego de Windows** y muestra un aviso superior **Hardware OSD** transparente a clics y sin robar foco a los juegos:
 
 <p align="center">
-  <img src="images/osd-steam.png" alt="Hardware OSD — Steam Big Picture" width="415" />
+  <img src="images/osd-steam-es.png" alt="Hardware OSD — Steam Big Picture" width="415" />
   &nbsp;
-  <img src="images/osd-xbox.png" alt="Hardware OSD — Xbox Game Mode" width="415" />
+  <img src="images/osd-xbox-es.png" alt="Hardware OSD — Xbox Game Mode" width="415" />
 </p>
 
-El OSD muestra la plataforma activa, el nombre del perfil, señal de video (`resolución · Hz · HDR`), salida de audio y un mapa CAD en vivo de tus puertos (`PRI` / `OFF` / `NO SIG` en `DP` / `HDMI`).
+El aviso muestra la plataforma, el perfil, la resolución, la frecuencia de actualización, HDR y la salida de audio. El símbolo y el texto indican si el cambio se completó, quedó pendiente algún ajuste o hubo un error.
 
 ---
 

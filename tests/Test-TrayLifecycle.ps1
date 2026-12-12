@@ -20,7 +20,7 @@ try {
     }
     if (Test-Path -LiteralPath $errorLog) { throw (Get-Content -LiteralPath $errorLog -Raw) }
     if ($process.ExitCode -ne 0) { throw "TrayTest exited early (code $($process.ExitCode))." }
-    Write-Output 'PASS: cancel, timeout, reconnect, hold A to confirm, hide, restore and exit.'
+    Write-Output 'PASS: cancel, timeout, reconnect, hold A to confirm, profile navigation, auto-switch disconnect, ES/EN banners, OSD styles and auto-close, hide, restore and exit.'
 } finally {
     $process.Dispose()
 }

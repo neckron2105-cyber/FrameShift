@@ -268,24 +268,15 @@ public sealed class AppController : IDisposable
                             ? Loc.T("Console.SteamDetected")
                             : Loc.T("Console.XboxDetected"));
 
-                    string platformLabel = args.CurrentView == ActiveConsoleView.SteamBigPicture
-                        ? Loc.T("Console.SteamKicker")
-                        : Loc.T("Console.XboxKicker");
-
-                    string syncStatus = args.CurrentView == ActiveConsoleView.XboxGameMode
-                        ? Loc.T("Console.SyncGameMode")
-                        : Loc.T("Console.SyncLocked");
+                    string syncStatus = Loc.T(activeProfile is null ? "Hud.GameDetected" : "Hud.ProfileActive");
 
                     ShowConsoleNotification(new ConsoleNotificationRequest(
                         ConsoleView: args.CurrentView,
-                        PlatformLabel: platformLabel,
                         SyncStatusText: syncStatus,
                         Headline: headline,
                         VideoSpec: BuildConsoleVideoSpec(),
                         AudioSpec: BuildConsoleAudioSpec(),
-                        ShortcutText: GetActiveShortcutBadge(),
-                        Monitors: BuildConsoleMonitorSlots(),
-                        DurationMs: 4200));
+                        DurationMs: 4000));
                 }
 
                 NotifyStateChanged();
@@ -321,13 +312,11 @@ public sealed class AppController : IDisposable
 
                 ShowConsoleNotification(new ConsoleNotificationRequest(
                     ConsoleView: GamingModeCoordinator.CurrentView,
-                    PlatformLabel: Loc.T("Console.BatteryGuardKicker"),
-                    SyncStatusText: Loc.T("Console.BatteryGuardStatus"),
+                    ControllerNotice: true,
+                    SyncStatusText: Loc.T("Console.BatteryGuardHeadline"),
                     Headline: activeProfile?.Name ?? Loc.T("Console.BatteryGuardHeadline"),
                     VideoSpec: Loc.T("Console.BatteryGuardSub"),
                     AudioSpec: BuildConsoleAudioSpec(),
-                    ShortcutText: GetActiveShortcutBadge(),
-                    Monitors: BuildConsoleMonitorSlots(),
                     IsWarning: true,
                     DurationMs: 4600));
             });
@@ -353,13 +342,11 @@ public sealed class AppController : IDisposable
 
                     ShowConsoleNotification(new ConsoleNotificationRequest(
                         ConsoleView: GamingModeCoordinator.CurrentView,
-                        PlatformLabel: Loc.T("Console.SecondaryCtrlKicker"),
+                        ControllerNotice: true,
                         SyncStatusText: Loc.T("Console.SecondaryCtrlStatus"),
                         Headline: args.ActiveProfileName,
                         VideoSpec: Loc.F("Console.SecondaryCtrlSub", args.SecondaryControllerName, args.SecondaryTargetProfileName),
                         AudioSpec: BuildConsoleAudioSpec(),
-                        ShortcutText: GetActiveShortcutBadge(),
-                        Monitors: BuildConsoleMonitorSlots(),
                         IsWarning: true,
                         DurationMs: 4800));
                 }
@@ -798,120 +785,54 @@ public sealed class AppController : IDisposable
         {
             var offlineKnown = ProfileValidator.GetOfflineKnownMonitors(Config.KnownMonitors, CurrentMonitors);
             string missingName = offlineKnown.FirstOrDefault()?.FriendlyName ?? "Secondary Display";
-            var slots = BuildConsoleMonitorSlots(missingMonitors: [missingName]);
 
             ShowConsoleNotification(new ConsoleNotificationRequest(
                 ConsoleView: view,
-                PlatformLabel: Loc.T("Console.WarningKicker"),
                 SyncStatusText: Loc.F("Console.SyncOffline", 1),
                 Headline: $"{missingName} — NO SIG",
                 VideoSpec: BuildConsoleVideoSpec(),
                 AudioSpec: BuildConsoleAudioSpec(),
-                ShortcutText: GetActiveShortcutBadge(),
-                Monitors: slots,
                 IsWarning: true,
                 DurationMs: 4800));
             return;
         }
 
-        string platformLabel = view == ActiveConsoleView.SteamBigPicture
-            ? Loc.T("Console.SteamKicker")
-            : view == ActiveConsoleView.XboxGameMode
-                ? Loc.T("Console.XboxKicker")
-                : Loc.T("Console.MonitorFlowKicker");
-
-        string syncStatus = view == ActiveConsoleView.XboxGameMode
-            ? Loc.T("Console.SyncGameMode")
-            : Loc.T("Console.SyncLocked");
+        string syncStatus = Loc.T(profile is null ? "Hud.GameDetected" : "Hud.ProfileActive");
 
         ShowConsoleNotification(new ConsoleNotificationRequest(
             ConsoleView: view,
-            PlatformLabel: platformLabel,
             SyncStatusText: syncStatus,
-            Headline: Loc.F("Console.ProfileApplied", profileName),
+            Headline: profileName,
             VideoSpec: BuildConsoleVideoSpec(),
             AudioSpec: BuildConsoleAudioSpec(),
-            ShortcutText: GetActiveShortcutBadge(),
-            Monitors: BuildConsoleMonitorSlots(),
-            DurationMs: 4400));
+            DurationMs: 4000));
     }
 
     private void ShowProfileConsoleHud(ProfileAppliedEventArgs args, ActiveConsoleView view)
     {
-        string platformLabel = !args.Success
-            ? Loc.T("Console.ErrorKicker")
-            : args.HasWarning
-                ? Loc.T("Console.WarningKicker")
-                : view == ActiveConsoleView.SteamBigPicture
-                    ? Loc.T("Console.SteamKicker")
-                    : view == ActiveConsoleView.XboxGameMode
-                        ? Loc.T("Console.XboxKicker")
-                        : Loc.T("Console.MonitorFlowKicker");
-
-        string syncStatus = !args.Success
-            ? Loc.T("Console.SyncFailed")
-            : args.MissingMonitors.Count > 0
-                ? Loc.F("Console.SyncOffline", args.MissingMonitors.Count)
-                : view == ActiveConsoleView.XboxGameMode
-                    ? Loc.T("Console.SyncGameMode")
-                    : Loc.T("Console.SyncLocked");
-
-        string headline = !args.Success
-            ? Loc.F("Console.ProfileFailed", args.Profile.Name)
-            : args.HasWarning
-                ? Loc.F("Console.ProfileWarning", args.Profile.Name)
-                : Loc.F("Console.ProfileApplied", args.Profile.Name);
-
-        string videoSpec = (!args.Success && args.MissingMonitors.Count > 0)
-            ? string.Join(", ", args.MissingMonitors)
-            : BuildConsoleVideoSpec();
+        bool pendingAudio = args.AudioRequested && !args.AudioSucceeded;
+        string status = !args.Success ? Loc.T("Hud.Failure")
+            : args.MissingMonitors.Count > 0 ? Loc.F("Console.SyncOffline", args.MissingMonitors.Count)
+            : args.HasWarning || pendingAudio ? Loc.T("Hud.Partial") : Loc.T("Hud.ProfileActive");
 
         ShowConsoleNotification(new ConsoleNotificationRequest(
             ConsoleView: view,
-            PlatformLabel: platformLabel,
-            SyncStatusText: syncStatus,
-            Headline: headline,
-            VideoSpec: videoSpec,
-            AudioSpec: BuildConsoleAudioSpec(),
-            ShortcutText: GetActiveShortcutBadge(),
-            Monitors: BuildConsoleMonitorSlots(args.MissingMonitors),
-            IsWarning: args.HasWarning,
+            SyncStatusText: status,
+            Headline: args.Profile.Name,
+            VideoSpec: args.MissingMonitors.Count > 0 ? string.Join(", ", args.MissingMonitors) : BuildConsoleVideoSpec(),
+            AudioSpec: pendingAudio ? Loc.T("Hud.AudioPending") : BuildConsoleAudioSpec(),
+            IsWarning: args.HasWarning || pendingAudio,
             IsError: !args.Success,
-            DurationMs: (!args.Success || args.HasWarning) ? 5400 : 4200));
+            DurationMs: (!args.Success || args.HasWarning || pendingAudio) ? 5400 : 4000));
     }
 
     private string BuildConsoleVideoSpec()
     {
         var primary = CurrentMonitors.FirstOrDefault(m => m.IsActive && m.IsPrimary)
             ?? CurrentMonitors.FirstOrDefault(m => m.IsActive);
-
-        if (primary is null)
-        {
-            return "—";
-        }
-
-        string resTag = primary.Width switch
-        {
-            >= 3840 => "4K",
-            >= 3440 => "UWQHD",
-            >= 2560 => "1440P",
-            >= 1920 => "1080P",
-            > 0 => $"{primary.Width}×{primary.Height}",
-            _ => string.Empty
-        };
-
-        var parts = new List<string> { primary.FriendlyName };
-        string mode = string.Empty;
-        if (!string.IsNullOrEmpty(resTag)) mode = resTag;
-        if (primary.RefreshRateHz > 0)
-        {
-            int hz = (int)Math.Round(primary.RefreshRateHz);
-            mode = string.IsNullOrEmpty(mode) ? $"{hz}HZ" : $"{mode} {hz}HZ";
-        }
-        if (!string.IsNullOrEmpty(mode)) parts.Add(mode);
-        if (primary.HdrEnabled) parts.Add("HDR");
-
-        return string.Join(" · ", parts);
+        if (primary is null) return "—";
+        string mode = BannerVisuals.VideoMode(primary.Width, primary.Height, primary.RefreshRateHz, primary.HdrEnabled);
+        return string.IsNullOrEmpty(mode) ? primary.FriendlyName : mode;
     }
 
     private string BuildConsoleAudioSpec()
@@ -939,111 +860,6 @@ public sealed class AppController : IDisposable
         }
 
         return name;
-    }
-
-    private List<ConsoleNotificationMonitorSlot> BuildConsoleMonitorSlots(IReadOnlyList<string>? missingMonitors = null)
-    {
-        var slots = new List<ConsoleNotificationMonitorSlot>();
-        var portCounters = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-
-        string NextPortLabel(string? tech)
-        {
-            string prefix = tech?.ToUpperInvariant() switch
-            {
-                string t when t.Contains("DISPLAYPORT") => "DP",
-                string t when t.Contains("HDMI") => "HDMI",
-                string t when t.Contains("INTERNAL") => "INT",
-                string t when t.Contains("DVI") => "DVI",
-                string t when t.Contains("VGA") => "VGA",
-                _ => "OUT"
-            };
-            portCounters.TryGetValue(prefix, out int count);
-            count++;
-            portCounters[prefix] = count;
-            return $"{prefix}-{count}";
-        }
-
-        var missingSet = new HashSet<string>(missingMonitors ?? [], StringComparer.OrdinalIgnoreCase);
-
-        foreach (var mon in CurrentMonitors.OrderByDescending(m => m.IsPrimary).ThenByDescending(m => m.IsActive).ThenBy(m => m.FriendlyName))
-        {
-            bool isUltrawide = (mon.Width > 0 && mon.Height > 0 && (double)mon.Width / mon.Height >= 2.0)
-                || mon.FriendlyName.Contains("G85", StringComparison.OrdinalIgnoreCase)
-                || mon.FriendlyName.Contains("UltraWide", StringComparison.OrdinalIgnoreCase);
-
-            string tag = mon.IsActive
-                ? (mon.IsPrimary
-                    ? (mon.Width >= 3840 ? "4K" : "PRI")
-                    : (mon.RefreshRateHz > 0 ? $"{(int)Math.Round(mon.RefreshRateHz)}HZ" : "ON"))
-                : "OFF";
-
-            slots.Add(new ConsoleNotificationMonitorSlot(
-                ShortName: FormatShortMonitorLabel(mon.FriendlyName),
-                PortLabel: NextPortLabel(mon.OutputTechnology),
-                StatusTag: tag,
-                State: mon.IsActive ? ConsoleMonitorSlotState.Active : ConsoleMonitorSlotState.Standby,
-                IsPrimary: mon.IsPrimary,
-                IsUltrawide: isUltrawide));
-        }
-
-        // Also include known offline monitors (powered off / unplugged) so user immediately sees NO SIG in the CAD map!
-        var offlineKnown = ProfileValidator.GetOfflineKnownMonitors(Config.KnownMonitors, CurrentMonitors);
-        foreach (var off in offlineKnown)
-        {
-            bool isHighlightedMissing = missingSet.Contains(off.FriendlyName);
-            bool isUltrawide = off.FriendlyName.Contains("G85", StringComparison.OrdinalIgnoreCase)
-                || off.FriendlyName.Contains("UltraWide", StringComparison.OrdinalIgnoreCase);
-
-            slots.Add(new ConsoleNotificationMonitorSlot(
-                ShortName: FormatShortMonitorLabel(off.FriendlyName),
-                PortLabel: NextPortLabel(off.OutputTechnology),
-                StatusTag: "NO SIG",
-                State: isHighlightedMissing || missingSet.Count == 0
-                    ? ConsoleMonitorSlotState.Offline
-                    : ConsoleMonitorSlotState.Standby,
-                IsPrimary: false,
-                IsUltrawide: isUltrawide));
-        }
-
-        return slots;
-    }
-
-    private static string FormatShortMonitorLabel(string friendlyName)
-    {
-        if (string.IsNullOrWhiteSpace(friendlyName)) return "DISP";
-
-        var tokens = friendlyName.Split([' ', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length == 0) return "DISP";
-
-        if (tokens[0].Equals("Odyssey", StringComparison.OrdinalIgnoreCase) && tokens.Length > 1)
-        {
-            string model = tokens[1];
-            return model.Length <= 5 ? model : model[..Math.Min(4, model.Length)];
-        }
-
-        if (tokens[0].Length <= 5)
-        {
-            return tokens[0];
-        }
-
-        return tokens[0][..5];
-    }
-
-    private string? GetActiveShortcutBadge()
-    {
-        var slots = XInputService.GetConnectedSlots();
-        if (slots.Count > 0 && Config.XInputTrigger.QuickSwitchShortcut != GamepadShortcutMode.Disabled)
-        {
-            if (Config.XInputTrigger.QuickSwitchShortcut == GamepadShortcutMode.DoubleTapHome)
-            {
-                return "2× Home";
-            }
-
-            var style = XInputService.GetControllerStyle(slots[0]);
-            return style == ControllerGlyphStyle.PlayStation ? "L1+R1+Share" : "LB+RB+View";
-        }
-
-        return Config.Settings.QuickSwitchHotkey is { IsValid: true } hk ? hk.DisplayText : null;
     }
 
     public async Task<bool> TestXInputPromptAsync()

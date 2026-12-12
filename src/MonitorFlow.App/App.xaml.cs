@@ -42,6 +42,13 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        var dispatcher = DispatcherQueue.GetForCurrentThread();
+        bool startMinimized = Environment.GetCommandLineArgs()
+            .Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
+#if TRAYTEST
+        Controller = CreateTrayTestController(dispatcher);
+        dispatcher.TryEnqueue(RunTrayTest);
+#else
         bool createdNew;
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out createdNew);
         if (!createdNew)
@@ -57,9 +64,9 @@ public partial class App : Application
             Exit();
             return;
         }
+        Controller = new AppController(dispatcher, startMinimized);
+#endif
 
-        bool startMinimized = Environment.GetCommandLineArgs()
-            .Any(a => string.Equals(a, "--minimized", StringComparison.OrdinalIgnoreCase));
         bool previewSteam = Environment.GetCommandLineArgs()
             .Any(a => string.Equals(a, "--preview-console-steam", StringComparison.OrdinalIgnoreCase));
         bool previewXbox = Environment.GetCommandLineArgs()
@@ -69,15 +76,16 @@ public partial class App : Application
         bool previewPrompt = Environment.GetCommandLineArgs()
             .Any(a => string.Equals(a, "--preview-prompt", StringComparison.OrdinalIgnoreCase));
 
-        var dispatcher = DispatcherQueue.GetForCurrentThread();
-        Controller = new AppController(dispatcher, startMinimized);
-
         Controller.OpenMainWindowRequested += (_, _) => dispatcher.TryEnqueue(ShowMainWindow);
         Controller.ExitAppRequested += (_, _) => dispatcher.TryEnqueue(ExitApplication);
 
-        // When launched with --minimized at Windows logon, defer MainWindow XAML creation until user opens it
-        // so the tray icon, global hotkeys, and monitor watcher are live in milliseconds!
-        if (!startMinimized)
+        if (startMinimized)
+        {
+            // The Win32 tray host doesn't count as a XAML window. A temporary HUD
+            // can be the only XAML window until the user opens the main window.
+            DispatcherShutdownMode = DispatcherShutdownMode.OnExplicitShutdown;
+        }
+        else
         {
             EnsureMainWindowCreated();
             _mainWindow!.Activate();
@@ -106,6 +114,8 @@ public partial class App : Application
         if (_mainWindow is not null) return;
 
         _mainWindow = new MainWindow();
+        // The main window now handles hiding to tray or closing the app.
+        DispatcherShutdownMode = DispatcherShutdownMode.OnLastWindowClose;
         s_mainWindow = _mainWindow;
         _mainWindow.ClosingRequested += (_, cancelArgs) =>
         {

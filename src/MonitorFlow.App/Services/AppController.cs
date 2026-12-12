@@ -42,17 +42,19 @@ public sealed class AppController : IDisposable
     private readonly SemaphoreSlim _promptWindowLock = new(1, 1);
     private ConfirmProfilePromptWindow? _activePromptWindow;
     private ConsoleNotificationWindow? _activeConsoleHud;
+    private bool _suppressKnownMonitorsSave;
     private bool _disposed;
 
     public event EventHandler? StateChanged;
     public event EventHandler? OpenMainWindowRequested;
     public event EventHandler? ExitAppRequested;
 
-    public AppController(DispatcherQueue dispatcher, bool startMinimized = false)
+    public AppController(DispatcherQueue dispatcher, bool startMinimized = false,
+        IConfigStore? configStore = null, IXInputService? xInputService = null)
     {
         _dispatcher = dispatcher;
 
-        ConfigStore = new ConfigStore();
+        ConfigStore = configStore ?? new ConfigStore();
         string? configDir = Path.GetDirectoryName(ConfigStore.ConfigFilePath);
         string? activityLogPath = string.IsNullOrWhiteSpace(configDir) ? null : Path.Combine(configDir, "activity.log");
         Logger = new ActivityLogger(activityLogPath);
@@ -62,7 +64,7 @@ public sealed class AppController : IDisposable
         AudioService = new AudioService();
         AppActionService = new AppActionService();
         StartupService = new StartupService();
-        XInputService = new XInputService();
+        XInputService = xInputService ?? new XInputService();
         SoundService = new SoundService();
         ProcessService = new ProcessService();
         WindowLayoutService = new WindowLayoutService();
@@ -302,7 +304,7 @@ public sealed class AppController : IDisposable
 
         RuleEngine.KnownMonitorsUpdated += (_, _) =>
         {
-            if (!ConfigStore.LastLoadFailed)
+            if (!_suppressKnownMonitorsSave && !ConfigStore.LastLoadFailed)
             {
                 SaveConfigInternal(persistOnly: true);
             }
@@ -454,58 +456,49 @@ public sealed class AppController : IDisposable
         }
     }
 
-    public void DeleteProfile(DisplayProfile profile)
+    public Core.Services.ConfigStore.ProfileReferenceSummary GetProfileReferences(DisplayProfile profile) =>
+        Core.Services.ConfigStore.FindProfileReferences(Config, profile.Id);
+
+    public void DeleteProfile(DisplayProfile profile, string? reassignTargetProfileId = null)
     {
-        Config.Profiles.Remove(profile);
+        Core.Services.ConfigStore.RemoveProfileAndCleanupReferences(Config, profile.Id, reassignTargetProfileId);
 
         if (string.Equals(ProfileApplier.ActiveProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
         {
             ProfileApplier.SetActiveProfileId(null);
         }
 
-        if (string.Equals(Config.XInputTrigger.TargetProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            Config.XInputTrigger.TargetProfileId = Config.Profiles.FirstOrDefault()?.Id;
-        }
-
-        if (string.Equals(Config.XInputTrigger.RevertProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            Config.XInputTrigger.RevertProfileId = null;
-        }
-
-        Config.XInputTrigger.ControllerAssignments.RemoveAll(a =>
-            string.Equals(a.TargetProfileId, profile.Id, StringComparison.OrdinalIgnoreCase));
-        foreach (var assignment in Config.XInputTrigger.ControllerAssignments)
-        {
-            if (string.Equals(assignment.RevertProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-            {
-                assignment.RevertProfileId = null;
-                if (assignment.RevertMode == RuleRevertMode.ApplySpecificProfile)
-                {
-                    assignment.RevertMode = RuleRevertMode.RestorePreviousProfile;
-                }
-            }
-        }
-
-        if (string.Equals(Config.GamingMode.TargetProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            Config.GamingMode.TargetProfileId = Config.Profiles.FirstOrDefault()?.Id;
-        }
-
-        if (string.Equals(Config.GamingMode.RevertProfileId, profile.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            Config.GamingMode.RevertProfileId = null;
-        }
-
         SaveConfig();
         SyncActiveProfileWithLiveState();
     }
 
+    public (AppConfig Config, int DisabledAppActions) ImportConfigFrom(string sourcePath)
+    {
+        var imported = ConfigStore.ParseAndValidateImport(sourcePath);
+        int disabledApps = ConfigStore.LastImportedDisabledAppActionCount;
+        ReplaceConfig(imported);
+        return (imported, disabledApps);
+    }
+
     public void ReplaceConfig(AppConfig newConfig)
     {
+        ArgumentNullException.ThrowIfNull(newConfig);
         Config = newConfig;
+
+        // Refresh known monitors in memory before persisting so a single SaveConfig()
+        // preserves the pre-import .bak backup cleanly without overwriting it.
+        _suppressKnownMonitorsSave = true;
+        try
+        {
+            RuleEngine.Initialize(Config);
+        }
+        finally
+        {
+            _suppressKnownMonitorsSave = false;
+        }
+
         SaveConfig();
-        RuleEngine.Initialize(Config);
+        SyncActiveProfileWithLiveState();
         Logger.Log(ActivityLevel.Success, "Configuración", "Configuración importada y aplicada.");
     }
 

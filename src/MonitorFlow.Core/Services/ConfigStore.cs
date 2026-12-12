@@ -16,6 +16,7 @@ public sealed class ConfigStore : IConfigStore
     };
 
     private readonly object _fileLock = new();
+    private AppConfig? _lastImportedConfig;
 
     public string ConfigFilePath { get; }
     public bool LastLoadFailed { get; private set; }
@@ -61,6 +62,7 @@ public sealed class ConfigStore : IConfigStore
             try
             {
                 string json = File.ReadAllText(ConfigFilePath);
+                ValidateRawConfigJson(json);
                 var config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
                 if (config is null || config.Settings is null)
                 {
@@ -82,9 +84,34 @@ public sealed class ConfigStore : IConfigStore
 
     public void Save(AppConfig config)
     {
+        bool shouldUpdateBackup = true;
+        lock (_fileLock)
+        {
+            // If the caller just ran ImportFrom(path) (which already backed up the previous config to .bak
+            // and persisted this exact imported instance), a follow-up ReplaceConfig/Save of that same instance
+            // must NOT overwrite the pre-import .bak with the newly imported config.
+            if (_lastImportedConfig is not null)
+            {
+                if (ReferenceEquals(config, _lastImportedConfig))
+                {
+                    shouldUpdateBackup = false;
+                }
+                _lastImportedConfig = null;
+            }
+        }
+        Save(config, shouldUpdateBackup);
+    }
+
+    public void Save(AppConfig config, bool updateBackup)
+    {
         ArgumentNullException.ThrowIfNull(config);
         lock (_fileLock)
         {
+            if (_lastImportedConfig is not null && !ReferenceEquals(config, _lastImportedConfig))
+            {
+                _lastImportedConfig = null;
+            }
+
             string? dir = Path.GetDirectoryName(ConfigFilePath);
             if (!string.IsNullOrWhiteSpace(dir))
             {
@@ -92,7 +119,7 @@ public sealed class ConfigStore : IConfigStore
             }
 
             // Preserve a recoverable backup of the last valid config before replacing
-            if (File.Exists(ConfigFilePath) && !LastLoadFailed)
+            if (updateBackup && File.Exists(ConfigFilePath) && !LastLoadFailed)
             {
                 try
                 {
@@ -129,7 +156,7 @@ public sealed class ConfigStore : IConfigStore
 
     public int LastImportedDisabledAppActionCount { get; private set; }
 
-    public AppConfig ImportFrom(string sourcePath)
+    public AppConfig ParseAndValidateImport(string sourcePath)
     {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
         {
@@ -137,6 +164,8 @@ public sealed class ConfigStore : IConfigStore
         }
 
         string json = File.ReadAllText(sourcePath);
+        ValidateRawConfigJson(json);
+
         AppConfig? imported;
         try
         {
@@ -151,10 +180,104 @@ public sealed class ConfigStore : IConfigStore
 
         // Security: disable all imported launch/close app actions until the user explicitly reviews & enables them
         LastImportedDisabledAppActionCount = DisableAllAppActions(imported!);
+        return imported!;
+    }
+
+    public AppConfig ImportFrom(string sourcePath)
+    {
+        var imported = ParseAndValidateImport(sourcePath);
 
         // Save only after full validation succeeds (preserves .bak of previous valid config)
-        Save(imported!);
-        return imported!;
+        lock (_fileLock)
+        {
+            _lastImportedConfig = null;
+        }
+        Save(imported, updateBackup: true);
+        lock (_fileLock)
+        {
+            _lastImportedConfig = imported;
+        }
+        return imported;
+    }
+
+    public static void ValidateRawConfigJson(string json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            throw new InvalidDataException("El archivo JSON está vacío.");
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"El archivo JSON tiene errores de sintaxis: {ex.Message}", ex);
+        }
+
+        using (doc)
+        {
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                throw new InvalidDataException("El archivo JSON debe contener un objeto de configuración de FrameShift.");
+            }
+
+            bool hasSettings = false;
+            bool hasProfiles = false;
+
+            foreach (var prop in root.EnumerateObject())
+            {
+                if (prop.Name.Equals("settings", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidDataException("La sección 'settings' debe ser un objeto JSON válido.");
+                    }
+                    hasSettings = true;
+                }
+                else if (prop.Name.Equals("profiles", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Array)
+                    {
+                        throw new InvalidDataException("La sección 'profiles' debe ser una lista JSON válida.");
+                    }
+                    hasProfiles = true;
+                }
+                else if (prop.Name.Equals("xInputTrigger", StringComparison.OrdinalIgnoreCase) ||
+                         prop.Name.Equals("gamingMode", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new InvalidDataException($"La sección '{prop.Name}' debe ser un objeto JSON válido.");
+                    }
+                }
+                else if (prop.Name.Equals("rules", StringComparison.OrdinalIgnoreCase) ||
+                         prop.Name.Equals("processRules", StringComparison.OrdinalIgnoreCase) ||
+                         prop.Name.Equals("knownMonitors", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Array)
+                    {
+                        throw new InvalidDataException($"La sección '{prop.Name}' debe ser una lista JSON válida.");
+                    }
+                }
+                else if (prop.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (prop.Value.ValueKind != JsonValueKind.Number)
+                    {
+                        throw new InvalidDataException("La propiedad 'schemaVersion' debe ser numérica.");
+                    }
+                }
+            }
+
+            if (!hasSettings || !hasProfiles)
+            {
+                throw new InvalidDataException(
+                    "El archivo JSON no contiene la estructura reconocida de FrameShift (faltan las secciones obligatorias 'settings' y 'profiles').");
+            }
+        }
     }
 
     public static int DisableAllAppActions(AppConfig config)
@@ -269,12 +392,6 @@ public sealed class ConfigStore : IConfigStore
             {
                 throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de cierre nulas.");
             }
-
-            if (profile.AppsToLaunch is null || profile.AppsToLaunch.Any(a => a is null) ||
-                profile.AppsToClose is null || profile.AppsToClose.Any(a => a is null))
-            {
-                throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de aplicaciones nulas.");
-            }
         }
 
         foreach (var rule in config.Rules)
@@ -328,10 +445,229 @@ public sealed class ConfigStore : IConfigStore
             throw new InvalidDataException("El perfil predeterminado de control referencia un perfil inexistente.");
         }
 
+        if (!string.IsNullOrWhiteSpace(config.XInputTrigger.RevertProfileId) &&
+            !profileIds.Contains(config.XInputTrigger.RevertProfileId))
+        {
+            throw new InvalidDataException("El perfil de reversión de control referencia un perfil inexistente.");
+        }
+
         if (!string.IsNullOrWhiteSpace(config.GamingMode.TargetProfileId) &&
             !profileIds.Contains(config.GamingMode.TargetProfileId))
         {
             throw new InvalidDataException("El perfil de modo consola referencia un perfil inexistente.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.GamingMode.RevertProfileId) &&
+            !profileIds.Contains(config.GamingMode.RevertProfileId))
+        {
+            throw new InvalidDataException("El perfil de reversión de modo consola referencia un perfil inexistente.");
+        }
+    }
+
+    public sealed record ProfileReferenceSummary(
+        IReadOnlyList<string> DisplayRuleTargets,
+        IReadOnlyList<string> DisplayRuleReverts,
+        IReadOnlyList<string> ProcessRuleTargets,
+        IReadOnlyList<string> ProcessRuleReverts,
+        IReadOnlyList<string> ControllerAssignmentTargets,
+        IReadOnlyList<string> ControllerAssignmentReverts,
+        bool IsDefaultControllerTarget,
+        bool IsDefaultControllerRevert,
+        bool IsGamingModeTarget,
+        bool IsGamingModeRevert)
+    {
+        public int TotalReferences =>
+            DisplayRuleTargets.Count + DisplayRuleReverts.Count +
+            ProcessRuleTargets.Count + ProcessRuleReverts.Count +
+            ControllerAssignmentTargets.Count + ControllerAssignmentReverts.Count +
+            (IsDefaultControllerTarget ? 1 : 0) +
+            (IsDefaultControllerRevert ? 1 : 0) +
+            (IsGamingModeTarget ? 1 : 0) +
+            (IsGamingModeRevert ? 1 : 0);
+
+        public bool HasReferences => TotalReferences > 0;
+    }
+
+    public static ProfileReferenceSummary FindProfileReferences(AppConfig config, string profileId)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        var displayTargets = config.Rules
+            .Where(r => string.Equals(r.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Name)
+            .ToList();
+        var displayReverts = config.Rules
+            .Where(r => string.Equals(r.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Name)
+            .ToList();
+
+        var procTargets = config.ProcessRules
+            .Where(r => string.Equals(r.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Name)
+            .ToList();
+        var procReverts = config.ProcessRules
+            .Where(r => string.Equals(r.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(r => r.Name)
+            .ToList();
+
+        var ctrlTargets = config.XInputTrigger.ControllerAssignments
+            .Where(a => string.Equals(a.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(a => string.IsNullOrWhiteSpace(a.ControllerName) ? a.ControllerId : a.ControllerName)
+            .ToList();
+        var ctrlReverts = config.XInputTrigger.ControllerAssignments
+            .Where(a => string.Equals(a.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+            .Select(a => string.IsNullOrWhiteSpace(a.ControllerName) ? a.ControllerId : a.ControllerName)
+            .ToList();
+
+        return new ProfileReferenceSummary(
+            displayTargets,
+            displayReverts,
+            procTargets,
+            procReverts,
+            ctrlTargets,
+            ctrlReverts,
+            string.Equals(config.XInputTrigger.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase),
+            string.Equals(config.XInputTrigger.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase),
+            string.Equals(config.GamingMode.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase),
+            string.Equals(config.GamingMode.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// Removes a profile and cleanly resolves every reference to it across display rules, process rules,
+    /// controller assignments, default controller settings, and gaming mode settings so the resulting
+    /// configuration stays internally consistent and round-trip importable.
+    /// </summary>
+    public static void RemoveProfileAndCleanupReferences(
+        AppConfig config,
+        string profileId,
+        string? reassignToProfileId = null)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+
+        config.Profiles.RemoveAll(p => string.Equals(p.Id, profileId, StringComparison.OrdinalIgnoreCase));
+
+        bool hasValidReplacement = !string.IsNullOrWhiteSpace(reassignToProfileId) &&
+            !string.Equals(reassignToProfileId, profileId, StringComparison.OrdinalIgnoreCase) &&
+            config.Profiles.Any(p => string.Equals(p.Id, reassignToProfileId, StringComparison.OrdinalIgnoreCase));
+
+        string? replacementId = hasValidReplacement ? reassignToProfileId : null;
+
+        // 1. Display hardware rules
+        if (replacementId is not null)
+        {
+            foreach (var rule in config.Rules)
+            {
+                if (string.Equals(rule.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.TargetProfileId = replacementId;
+                }
+
+                if (string.Equals(rule.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.RevertProfileId = replacementId;
+                }
+            }
+        }
+        else
+        {
+            config.Rules.RemoveAll(r => string.Equals(r.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase));
+            foreach (var rule in config.Rules)
+            {
+                if (string.Equals(rule.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.RevertProfileId = null;
+                    if (rule.RevertMode == RuleRevertMode.ApplySpecificProfile)
+                    {
+                        rule.RevertMode = RuleRevertMode.RestorePreviousProfile;
+                    }
+                }
+            }
+        }
+
+        // 2. Process (app) rules
+        if (replacementId is not null)
+        {
+            foreach (var rule in config.ProcessRules)
+            {
+                if (string.Equals(rule.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.TargetProfileId = replacementId;
+                }
+
+                if (string.Equals(rule.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.RevertProfileId = replacementId;
+                }
+            }
+        }
+        else
+        {
+            config.ProcessRules.RemoveAll(r => string.Equals(r.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase));
+            foreach (var rule in config.ProcessRules)
+            {
+                if (string.Equals(rule.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    rule.RevertProfileId = null;
+                    if (rule.RevertMode == RuleRevertMode.ApplySpecificProfile)
+                    {
+                        rule.RevertMode = RuleRevertMode.RestorePreviousProfile;
+                    }
+                }
+            }
+        }
+
+        // 3. XInput default & per-controller assignments
+        if (string.Equals(config.XInputTrigger.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+        {
+            config.XInputTrigger.TargetProfileId = replacementId ?? config.Profiles.FirstOrDefault()?.Id;
+        }
+
+        if (string.Equals(config.XInputTrigger.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+        {
+            config.XInputTrigger.RevertProfileId = replacementId;
+        }
+
+        if (replacementId is not null)
+        {
+            foreach (var assignment in config.XInputTrigger.ControllerAssignments)
+            {
+                if (string.Equals(assignment.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    assignment.TargetProfileId = replacementId;
+                }
+
+                if (string.Equals(assignment.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    assignment.RevertProfileId = replacementId;
+                }
+            }
+        }
+        else
+        {
+            config.XInputTrigger.ControllerAssignments.RemoveAll(a =>
+                string.Equals(a.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase));
+            foreach (var assignment in config.XInputTrigger.ControllerAssignments)
+            {
+                if (string.Equals(assignment.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+                {
+                    assignment.RevertProfileId = null;
+                    if (assignment.RevertMode == RuleRevertMode.ApplySpecificProfile)
+                    {
+                        assignment.RevertMode = RuleRevertMode.RestorePreviousProfile;
+                    }
+                }
+            }
+        }
+
+        // 4. Console / Gaming Mode
+        if (string.Equals(config.GamingMode.TargetProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+        {
+            config.GamingMode.TargetProfileId = replacementId ?? config.Profiles.FirstOrDefault()?.Id;
+        }
+
+        if (string.Equals(config.GamingMode.RevertProfileId, profileId, StringComparison.OrdinalIgnoreCase))
+        {
+            config.GamingMode.RevertProfileId = replacementId;
         }
     }
 

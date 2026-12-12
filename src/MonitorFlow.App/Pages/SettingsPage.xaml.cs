@@ -661,9 +661,7 @@ public sealed partial class SettingsPage : Page
             var file = await picker.PickSingleFileAsync();
             if (file is null) return;
 
-            var imported = App.Controller.ConfigStore.ImportFrom(file.Path);
-            int disabledApps = App.Controller.ConfigStore.LastImportedDisabledAppActionCount;
-            App.Controller.ReplaceConfig(imported);
+            var (imported, disabledApps) = App.Controller.ImportConfigFrom(file.Path);
             App.Controller.ThemeService.ApplyTheme(imported.Settings.ThemeMode);
             Loc.SetLanguage(imported.Settings.Language);
             SettingsPage_Loaded(this, new RoutedEventArgs());

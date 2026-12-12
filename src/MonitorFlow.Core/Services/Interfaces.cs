@@ -43,7 +43,9 @@ public interface IConfigStore
     int LastImportedDisabledAppActionCount { get; }
     AppConfig Load();
     void Save(AppConfig config);
+    void Save(AppConfig config, bool updateBackup);
     void ExportTo(AppConfig config, string destinationPath);
+    AppConfig ParseAndValidateImport(string sourcePath);
     AppConfig ImportFrom(string sourcePath);
 }
 

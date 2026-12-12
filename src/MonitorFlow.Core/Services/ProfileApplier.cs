@@ -207,15 +207,47 @@ public sealed class ProfileApplier
 
         // When preview touched resolution, scale, HDR, or ICC profiles, revert using the full pre-preview snapshot
         // so Windows display settings are restored accurately even if the saved profile leaves them ignored.
-        DisplayProfile revertTarget = targetModifiedModeOrHdr
-            ? session.PreviousCapturedSnapshot
-            : savedPrevious ?? session.PreviousCapturedSnapshot;
+        // Even when using savedPrevious for display topology, always restore the actual pre-preview audio device
+        // captured in PreviousCapturedSnapshot (e.g. headphones active before preview instead of profile speakers).
+        DisplayProfile revertTarget;
+        if (targetModifiedModeOrHdr || savedPrevious is null)
+        {
+            revertTarget = session.PreviousCapturedSnapshot;
+        }
+        else
+        {
+            var snapshotAudioId = session.PreviousCapturedSnapshot.DefaultAudioDeviceId;
+            var snapshotAudioName = session.PreviousCapturedSnapshot.DefaultAudioDeviceName;
+            bool hasCapturedAudio = !string.IsNullOrWhiteSpace(snapshotAudioId) || !string.IsNullOrWhiteSpace(snapshotAudioName);
+
+            if (hasCapturedAudio)
+            {
+                var cloned = savedPrevious.Clone();
+                cloned.Id = savedPrevious.Id;
+                cloned.Name = savedPrevious.Name;
+                cloned.DefaultAudioDeviceId = snapshotAudioId;
+                cloned.DefaultAudioDeviceName = snapshotAudioName;
+                revertTarget = cloned;
+            }
+            else
+            {
+                revertTarget = savedPrevious;
+            }
+        }
 
         var res = await ApplyProfileInternalAsync(revertTarget, wasAutomatic: false, deferAppActions: true, recordAsPrevious: false, ct);
-        if (res.Success && !string.IsNullOrWhiteSpace(session.PreviousProfileId))
+        if (res.Success)
         {
-            ActiveProfileId = session.PreviousProfileId;
-            ActiveProfileName = savedPrevious?.Name ?? revertTarget.Name;
+            if (!string.IsNullOrWhiteSpace(session.PreviousProfileId))
+            {
+                ActiveProfileId = session.PreviousProfileId;
+                ActiveProfileName = savedPrevious?.Name ?? revertTarget.Name;
+            }
+            else
+            {
+                ActiveProfileId = null;
+                ActiveProfileName = null;
+            }
         }
         return res;
     }
@@ -232,17 +264,43 @@ public sealed class ProfileApplier
             return new OperationResult(false, "No hay un perfil anterior registrado para restaurar.");
         }
 
-        DisplayProfile? target = !string.IsNullOrWhiteSpace(PreviousProfileId)
-            ? savedProfiles.FirstOrDefault(p => string.Equals(p.Id, PreviousProfileId, StringComparison.OrdinalIgnoreCase))
+        string? priorId = PreviousProfileId;
+        string? priorName = PreviousProfileName;
+        var priorSnapshot = PreviousCapturedSnapshot;
+
+        bool revertingSameProfileEdit = !string.IsNullOrWhiteSpace(priorId) &&
+            string.Equals(priorId, ActiveProfileId, StringComparison.OrdinalIgnoreCase);
+
+        DisplayProfile? savedPrevious = !string.IsNullOrWhiteSpace(priorId)
+            ? savedProfiles.FirstOrDefault(p => string.Equals(p.Id, priorId, StringComparison.OrdinalIgnoreCase))
             : null;
-        target ??= PreviousCapturedSnapshot;
+
+        // When undoing an edit/re-application of the SAME active profile (e.g. preview + confirm + save audio change),
+        // prioritize the pre-edit captured snapshot rather than re-applying the newly edited profile by ID!
+        DisplayProfile? target = revertingSameProfileEdit && priorSnapshot is not null
+            ? priorSnapshot
+            : savedPrevious ?? priorSnapshot;
 
         if (target is null)
         {
             return new OperationResult(false, "El perfil anterior ya no está disponible.");
         }
 
-        return await ApplyProfileInternalAsync(target, wasAutomatic: false, deferAppActions: false, recordAsPrevious: true, ct);
+        var res = await ApplyProfileInternalAsync(target, wasAutomatic: false, deferAppActions: false, recordAsPrevious: true, ct);
+        if (res.Success)
+        {
+            if (revertingSameProfileEdit && !string.IsNullOrWhiteSpace(priorId))
+            {
+                ActiveProfileId = priorId;
+                ActiveProfileName = savedPrevious?.Name ?? priorName ?? target.Name;
+            }
+            else if (string.IsNullOrWhiteSpace(priorId))
+            {
+                ActiveProfileId = null;
+                ActiveProfileName = null;
+            }
+        }
+        return res;
     }
 
     /// <summary>

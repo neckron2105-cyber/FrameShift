@@ -44,6 +44,7 @@ public sealed partial class ConsoleNotificationWindow : Window
     private DateTimeOffset _lastTickUtc;
     private double _remainingMs;
     private IntPtr _hwnd;
+    private IntPtr _anchorReferenceHwnd;
     private bool _closing;
     private bool _closed;
 
@@ -84,6 +85,11 @@ public sealed partial class ConsoleNotificationWindow : Window
     {
         if (_closed) return;
         _closing = false;
+        IntPtr fg = GetForegroundWindow();
+        if (fg != IntPtr.Zero && fg != _hwnd)
+        {
+            _anchorReferenceHwnd = fg;
+        }
         _totalMs = Math.Clamp(request.DurationMs, 2200, 9500);
         _remainingMs = _totalMs;
         _lastTickUtc = DateTimeOffset.UtcNow;
@@ -163,6 +169,7 @@ public sealed partial class ConsoleNotificationWindow : Window
     {
         ExtendsContentIntoTitleBar = true;
 
+        _anchorReferenceHwnd = GetForegroundWindow();
         _hwnd = WindowNative.GetWindowHandle(this);
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
@@ -190,7 +197,16 @@ public sealed partial class ConsoleNotificationWindow : Window
 
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
-        var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+        DisplayArea displayArea;
+        if (_anchorReferenceHwnd != IntPtr.Zero && _anchorReferenceHwnd != _hwnd)
+        {
+            var fgWindowId = Win32Interop.GetWindowIdFromWindow(_anchorReferenceHwnd);
+            displayArea = DisplayArea.GetFromWindowId(fgWindowId, DisplayAreaFallback.Primary);
+        }
+        else
+        {
+            displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+        }
 
         uint winDpi = GetDpiForWindow(_hwnd);
         double scale = RootGrid.XamlRoot?.RasterizationScale is > 0.5 and < 6.0
@@ -240,6 +256,9 @@ public sealed partial class ConsoleNotificationWindow : Window
             PlayExitAndClose();
         }
     }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);

@@ -21,7 +21,13 @@ namespace MonitorFlow.App;
 public sealed partial class ConfirmProfilePromptWindow : Window
 {
     private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_TOOLWINDOW = 0x00000080L;
+    private const long WS_EX_NOACTIVATE = 0x08000000L;
+    private const long WS_EX_TOPMOST = 0x00000008L;
+    private const uint SWP_NOACTIVATE = 0x0010;
     private const uint SWP_SHOWWINDOW = 0x0040;
+    private const int SW_SHOWNOACTIVATE = 4;
     private const double HoldToConfirmDurationMs = 2000.0;
 
     private readonly IXInputService _xInputService;
@@ -46,13 +52,17 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private double _holdElapsedMs;
 
     private IntPtr _hwnd;
+    private IntPtr _anchorReferenceHwnd;
     private int _targetX;
     private int _targetY;
     private int _targetW;
     private int _targetH;
     private bool _waitingForInitialRelease;
     private bool _wasCycleComboDown;
+    private bool _wasDpadLeftDown;
+    private bool _wasDpadRightDown;
     private bool _completed;
+    private bool _windowClosed;
     private DisplayProfile? _selection;
 
     public Task<DisplayProfile?> ResultTask => _tcs.Task;
@@ -140,13 +150,9 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         {
             FitWindowToContentAndAnchor();
             _windowMotion = BannerVisuals.Transition(OuterFrame, 12);
-            if (_autoConfirmOnTimeout)
+            if (!_request.AllowGamepadConfirm)
             {
-                CancelButton.Focus(FocusState.Programmatic);
-            }
-            else
-            {
-                ConfirmButton.Focus(FocusState.Programmatic);
+                (_autoConfirmOnTimeout || !IsCurrentProfileSelectable ? CancelButton : ConfirmButton).Focus(FocusState.Programmatic);
             }
             if (RootGrid.XamlRoot is not null)
             {
@@ -158,11 +164,14 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _waitingForInitialRelease = request.AllowGamepadConfirm &&
             (initialButtons & (XInputButtons.A | XInputButtons.B)) != 0;
         _wasCycleComboDown = IsCycleComboPressed(initialButtons);
+        _wasDpadLeftDown = initialButtons.HasFlag(XInputButtons.DPadLeft);
+        _wasDpadRightDown = initialButtons.HasFlag(XInputButtons.DPadRight);
 
         _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _tickTimer.Tick += TickTimer_Tick;
         Closed += (_, _) =>
         {
+            _windowClosed = true;
             _completed = true;
             _tickTimer.Stop();
             _profileMotion?.Stop();
@@ -220,7 +229,19 @@ public sealed partial class ConfirmProfilePromptWindow : Window
 
     public void ShowTopmost()
     {
-        if (_completed) return;
+        if (_completed || _windowClosed) return;
+
+        if (_request.AllowGamepadConfirm && _hwnd != IntPtr.Zero)
+        {
+            // Keep focus on Steam Big Picture / active game so Steam Input does NOT switch
+            // the controller out of Big Picture/XInput mode while the floating selector is visible.
+            // Mouse clicks still work because WS_EX_TRANSPARENT is NOT set.
+            FitWindowToContentAndAnchor();
+            ShowWindow(_hwnd, SW_SHOWNOACTIVATE);
+            SetWindowPos(_hwnd, HWND_TOPMOST, _targetX, _targetY, _targetW, _targetH, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            return;
+        }
+
         Activate();
         if (_hwnd != IntPtr.Zero)
         {
@@ -328,6 +349,9 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     {
         ExtendsContentIntoTitleBar = true;
 
+        // Capture the foreground window BEFORE creating/activating this prompt so on multi-monitor
+        // setups (e.g. Steam Big Picture on Monitor 2) we anchor to the active monitor.
+        _anchorReferenceHwnd = GetForegroundWindow();
         _hwnd = WindowNative.GetWindowHandle(this);
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
@@ -341,16 +365,32 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             presenter.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
         }
 
+        if (_request.AllowGamepadConfirm && _hwnd != IntPtr.Zero)
+        {
+            long exStyle = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
+            exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
+            SetWindowLongPtr(_hwnd, GWL_EXSTYLE, new IntPtr(exStyle));
+        }
+
         FitWindowToContentAndAnchor();
     }
 
     private void FitWindowToContentAndAnchor()
     {
-        if (_hwnd == IntPtr.Zero || _completed) return;
+        if (_hwnd == IntPtr.Zero || _completed || _windowClosed) return;
 
         WindowId windowId = Win32Interop.GetWindowIdFromWindow(_hwnd);
         var appWindow = AppWindow.GetFromWindowId(windowId);
-        var displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+        DisplayArea displayArea;
+        if (_anchorReferenceHwnd != IntPtr.Zero && _anchorReferenceHwnd != _hwnd)
+        {
+            var fgWindowId = Win32Interop.GetWindowIdFromWindow(_anchorReferenceHwnd);
+            displayArea = DisplayArea.GetFromWindowId(fgWindowId, DisplayAreaFallback.Primary);
+        }
+        else
+        {
+            displayArea = DisplayArea.GetFromWindowId(windowId, DisplayAreaFallback.Primary);
+        }
 
         uint winDpi = GetDpiForWindow(_hwnd);
         double scale = RootGrid.XamlRoot?.RasterizationScale is > 0.5 and < 6.0
@@ -455,13 +495,26 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         bool holdingConfirm = false;
         var buttons = _xInputService.GetAnyPressedButtons();
 
-        // Pressing LB+RB+View (or L1+R1+Share on PlayStation) cycles to the next profile tab!
+        // Pressing LB+RB+View (or L1+R1+Share on PlayStation) or D-Pad Left/Right cycles profiles!
         bool cycleComboDown = IsCycleComboPressed(buttons);
+        bool dpadLeftDown = buttons.HasFlag(XInputButtons.DPadLeft);
+        bool dpadRightDown = buttons.HasFlag(XInputButtons.DPadRight);
+
         if (cycleComboDown && !_wasCycleComboDown && _profiles.Count > 1)
         {
             CycleToNextProfile();
         }
+        else if (_request.AllowGamepadConfirm && dpadRightDown && !_wasDpadRightDown && _profiles.Count > 1)
+        {
+            CycleToNextProfile();
+        }
+        else if (_request.AllowGamepadConfirm && dpadLeftDown && !_wasDpadLeftDown && _profiles.Count > 1)
+        {
+            CycleToPreviousProfile();
+        }
         _wasCycleComboDown = cycleComboDown;
+        _wasDpadLeftDown = dpadLeftDown;
+        _wasDpadRightDown = dpadRightDown;
 
         if (_request.AllowGamepadConfirm)
         {
@@ -603,8 +656,24 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _selection = selectedProfile;
         RootGrid.IsHitTestVisible = false;
         _windowMotion?.Stop();
-        _windowMotion = BannerVisuals.Transition(OuterFrame, 8, onExit: Close);
+        _windowMotion = BannerVisuals.Transition(OuterFrame, 8, onExit: () =>
+        {
+            if (!_windowClosed) Close();
+        });
     }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

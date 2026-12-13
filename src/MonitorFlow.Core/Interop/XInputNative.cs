@@ -8,6 +8,8 @@ internal static class XInputNative
     public const uint ERROR_DEVICE_NOT_CONNECTED = 1167;
     public const uint XUSER_MAX_COUNT = 4;
 
+    public const ushort XINPUT_GAMEPAD_DPAD_LEFT = 0x0004;
+    public const ushort XINPUT_GAMEPAD_DPAD_RIGHT = 0x0008;
     public const ushort XINPUT_GAMEPAD_START = 0x0010;
     public const ushort XINPUT_GAMEPAD_BACK = 0x0020;
     public const ushort XINPUT_GAMEPAD_LEFT_SHOULDER = 0x0100;

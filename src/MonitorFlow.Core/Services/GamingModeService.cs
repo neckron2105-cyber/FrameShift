@@ -54,9 +54,28 @@ public sealed class GamingModeService : IGamingModeService
         return ActiveConsoleView.None;
     }
 
+    public static bool IsSteamBigPictureWindow(string? title, string? processName)
+    {
+        if (string.IsNullOrWhiteSpace(title)) return false;
+
+        if (title.Equals("Steam Big Picture Mode", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        bool isSteamProcess =
+            string.Equals(processName, "steamwebhelper", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(processName, "steam", StringComparison.OrdinalIgnoreCase);
+
+        if (!isSteamProcess) return false;
+
+        return title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase) ||
+               title.Contains("Big-Picture", StringComparison.OrdinalIgnoreCase);
+    }
+
     private static bool IsSteamBigPictureActive()
     {
-        // 1. Official Steam registry indicator set while Big Picture Mode is active
+        // 1. Official Steam registry indicator set while Big Picture Mode is active (legacy / when populated)
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam", writable: false);
@@ -67,7 +86,8 @@ public sealed class GamingModeService : IGamingModeService
         }
         catch { }
 
-        // 2. Fallback: visible top-level window titled "Steam Big Picture Mode"
+        // 2. Visible top-level Steam Big Picture window in ANY Steam UI language
+        // (e.g. "Steam Big Picture Mode", "Modo Big Picture de Steam", "Steam-Big-Picture-Modus")
         bool foundWindow = false;
         try
         {
@@ -80,10 +100,16 @@ public sealed class GamingModeService : IGamingModeService
                 if (GetWindowTextW(hwnd, sb, sb.Capacity) > 0)
                 {
                     string title = sb.ToString();
-                    if (title.Equals("Steam Big Picture Mode", StringComparison.OrdinalIgnoreCase))
+                    if (title.Contains("Big Picture", StringComparison.OrdinalIgnoreCase) ||
+                        title.Contains("Big-Picture", StringComparison.OrdinalIgnoreCase))
                     {
-                        foundWindow = true;
-                        return false;
+                        GetWindowThreadProcessId(hwnd, out uint pid);
+                        string? procName = pid != 0 ? TryGetProcessName((int)pid) : null;
+                        if (IsSteamBigPictureWindow(title, procName))
+                        {
+                            foundWindow = true;
+                            return false;
+                        }
                     }
                 }
                 return true;

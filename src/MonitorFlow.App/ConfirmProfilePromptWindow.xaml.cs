@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI;
-using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using MonitorFlow.App.Services;
 using MonitorFlow.Core.Models;
 using MonitorFlow.Core.Services;
@@ -31,6 +32,9 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private readonly HashSet<string> _unavailableProfileIds;
     private readonly bool _isPlayStation;
     private readonly bool _autoConfirmOnTimeout;
+    private readonly SolidColorBrush _accent;
+    private Storyboard? _windowMotion;
+    private Storyboard? _profileMotion;
     private int _currentIndex;
 
     private readonly TaskCompletionSource<DisplayProfile?> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,6 +53,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private bool _waitingForInitialRelease;
     private bool _wasCycleComboDown;
     private bool _completed;
+    private DisplayProfile? _selection;
 
     public Task<DisplayProfile?> ResultTask => _tcs.Task;
     public DisplayProfile CurrentProfile => _profiles[_currentIndex];
@@ -95,34 +100,38 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         }
 
         InitializeComponent();
-        OuterFrame.RequestedTheme = App.Controller.ThemeService.EffectiveElementTheme;
+        _accent = new SolidColorBrush(_isPlayStation ? BannerVisuals.Violet : BannerVisuals.Ice);
+        if (Microsoft.UI.Composition.SystemBackdrops.DesktopAcrylicController.IsSupported())
+            SystemBackdrop = new DesktopAcrylicBackdrop();
 
-        int selectableCount = _profiles.Count(p => !_unavailableProfileIds.Contains(p.Id));
-
-        // Adapt button glyphs to Xbox (A / B) or PlayStation (✕ / ○)
-        ConfirmGlyphText.Text = _isPlayStation ? "✕" : "A";
+        ConfirmGlyphText.Text = _isPlayStation ? "×" : "A";
         CancelGlyphText.Text = _isPlayStation ? "○" : "B";
-        CancelButtonLabel.Text = _autoConfirmOnTimeout ? Loc.T("Hud.CancelSwitch") : Loc.T("Hud.Cancel");
+        ConfirmGlyphBadge.Background = HoldProgressArc.Stroke = _accent;
+        ConfirmButton.Background = BannerVisuals.Gradient(
+            BannerVisuals.Tint(_accent.Color, 68), BannerVisuals.Tint(_accent.Color, 32));
+        ConfirmButton.BorderBrush = new SolidColorBrush(BannerVisuals.Tint(_accent.Color, 145));
+        CancelButtonLabel.Text = Loc.T("Hud.Cancel");
+        ConfirmButtonLabel.Text = Loc.T(_autoConfirmOnTimeout || !request.AllowGamepadConfirm
+            ? "Hud.SwitchNow" : "Hud.SwitchHold");
+        if (!request.AllowGamepadConfirm)
+        {
+            ConfirmGlyphContainer.Visibility = CancelGlyphBadge.Visibility = Visibility.Collapsed;
+            SourceIcon.Glyph = "\uE765";
+        }
 
-        if (_autoConfirmOnTimeout)
-        {
-            ConfirmButtonLabel.Text = Loc.T("Hud.SwitchNow");
-            CancelButton.BorderBrush = new SolidColorBrush(Color.FromArgb(200, 245, 158, 11));
-            ShortcutHintText.Text = _isPlayStation ? Loc.T("Hud.HintAutoCancelPs") : Loc.T("Hud.HintAutoCancelXbox");
-        }
-        else if (!request.AllowGamepadConfirm)
-        {
-            ConfirmButtonLabel.Text = Loc.T("Hud.SwitchNow");
-            ConfirmGlyphContainer.Visibility = Visibility.Collapsed;
-            ShortcutHintText.Text = selectableCount > 1 ? Loc.T("Hud.HintKeyboardMulti") : Loc.T("Hud.HintKeyboardSingle");
-        }
-        else
-        {
-            ConfirmButtonLabel.Text = Loc.T("Hud.SwitchHold");
-            ShortcutHintText.Text = selectableCount > 1
-                ? (_isPlayStation ? Loc.T("Hud.HintPsMulti") : Loc.T("Hud.HintXboxMulti"))
-                : (_isPlayStation ? Loc.T("Hud.HintPsSingle") : Loc.T("Hud.HintXboxSingle"));
-        }
+        int count = _profiles.Count(p => !_unavailableProfileIds.Contains(p.Id));
+        Navigation.Visibility = _profiles.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        PreviousButton.IsEnabled = NextButton.IsEnabled = count > 1;
+        AutomationProperties.SetName(PreviousButton, Loc.T("Hud.Previous"));
+        AutomationProperties.SetName(NextButton, Loc.T("Hud.Next"));
+        ToolTipService.SetToolTip(PreviousButton, Loc.T("Hud.Previous"));
+        ToolTipService.SetToolTip(NextButton, Loc.T(request.AllowGamepadConfirm
+            ? (_isPlayStation ? "Hud.HintPsMulti" : "Hud.HintXboxMulti") : "Hud.HintKeyboardMulti"));
+        ToolTipService.SetToolTip(ConfirmButton, Loc.T(_autoConfirmOnTimeout
+            ? (_isPlayStation ? "Hud.HintAutoCancelPs" : "Hud.HintAutoCancelXbox")
+            : !request.AllowGamepadConfirm ? "Hud.HintKeyboardSingle"
+            : _isPlayStation ? "Hud.HintPsSingle" : "Hud.HintXboxSingle"));
+        BuildProfileMenu();
 
         RefreshDisplayedProfile();
         ConfigureWindowChromeAndPosition();
@@ -130,6 +139,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         RootGrid.Loaded += (_, _) =>
         {
             FitWindowToContentAndAnchor();
+            _windowMotion = BannerVisuals.Transition(OuterFrame, 12);
             if (_autoConfirmOnTimeout)
             {
                 CancelButton.Focus(FocusState.Programmatic);
@@ -149,10 +159,17 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             (initialButtons & (XInputButtons.A | XInputButtons.B)) != 0;
         _wasCycleComboDown = IsCycleComboPressed(initialButtons);
 
-        Closed += (_, _) => Finish(selectedProfile: null, playCancelSound: false, closeWindow: false);
-
         _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _tickTimer.Tick += TickTimer_Tick;
+        Closed += (_, _) =>
+        {
+            _completed = true;
+            _tickTimer.Stop();
+            _profileMotion?.Stop();
+            _windowMotion?.Stop();
+            // Keep the single-prompt lock until the exit animation has closed this window.
+            _tcs.TrySetResult(_selection);
+        };
         _tickTimer.Start();
     }
 
@@ -186,10 +203,14 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         if (_completed || index < 0 || index >= _profiles.Count || index == _currentIndex) return;
         if (_unavailableProfileIds.Contains(_profiles[index].Id)) return;
 
+        int direction = index > _currentIndex ? 1 : -1;
         _currentIndex = index;
         _remainingTimeoutMs = _totalTimeoutMs;
         ResetHoldState();
         RefreshDisplayedProfile();
+
+        _profileMotion?.Stop();
+        _profileMotion = BannerVisuals.Transition(ProfileDetails, 16 * direction, horizontal: true);
 
         if (playSound && _playSoundsProvider())
         {
@@ -199,190 +220,107 @@ public sealed partial class ConfirmProfilePromptWindow : Window
 
     public void ShowTopmost()
     {
+        if (_completed) return;
         Activate();
         if (_hwnd != IntPtr.Zero)
         {
             SetWindowPos(_hwnd, HWND_TOPMOST, _targetX, _targetY, _targetW, _targetH, SWP_SHOWWINDOW);
             SetForegroundWindow(_hwnd);
         }
-        ConfirmButton.Focus(FocusState.Programmatic);
+        (_autoConfirmOnTimeout || !IsCurrentProfileSelectable ? CancelButton : ConfirmButton).Focus(FocusState.Programmatic);
+    }
+
+    private void PreviousButton_Click(object sender, RoutedEventArgs e) => CycleToPreviousProfile();
+    private void NextButton_Click(object sender, RoutedEventArgs e) => CycleToNextProfile();
+
+    private void BuildProfileMenu()
+    {
+        for (int i = 0; i < _profiles.Count; i++)
+        {
+            int position = i;
+            var profile = _profiles[i];
+            bool available = !_unavailableProfileIds.Contains(profile.Id);
+            var item = new MenuFlyoutItem
+            {
+                Text = available ? profile.Name : $"{profile.Name} · {Loc.T("Hud.Unavailable")}",
+                IsEnabled = available
+            };
+            item.Click += (_, _) => SelectProfileIndex(position, playSound: true);
+            ProfileMenu.Items.Add(item);
+        }
     }
 
     private void RefreshDisplayedProfile()
     {
-        RenderProfileTabs();
-        RenderMiniMonitorDiagram(CurrentProfile);
-
         var profile = CurrentProfile;
-        ConfirmButton.IsEnabled = IsCurrentProfileSelectable;
+        bool available = IsCurrentProfileSelectable;
+        var tint = available ? _accent : new SolidColorBrush(BannerVisuals.Amber);
+        SourceIcon.Foreground = HeaderText.Foreground = tint;
+        TimeoutBar.Background = BannerVisuals.Gradient(BannerVisuals.Tint(tint.Color, 130), tint.Color);
+        TimeoutScale.ScaleX = 1;
+        CountdownText.Text = $"{Math.Ceiling(_remainingTimeoutMs / 1000)} s";
+        HeaderText.Text = Loc.T(!available ? "Hud.Unavailable" : _autoConfirmOnTimeout ? "Hud.Auto"
+            : !_request.AllowGamepadConfirm || string.IsNullOrWhiteSpace(_request.CustomHeader) ? "Hud.Pick"
+            : _isPlayStation ? "Hud.PlayStation" : "Hud.Xbox").ToUpperInvariant();
+        ToolTipService.SetToolTip(HeaderText, _request.CustomHeader ?? HeaderText.Text);
+        ProfileNameText.Text = profile.Name;
+        ToolTipService.SetToolTip(ProfileNameText, profile.Name);
+        ProfilePicker.Content = $"{_currentIndex + 1:00} / {_profiles.Count:00}";
+        AutomationProperties.SetName(ProfilePicker, $"{Loc.T("Hud.Pick")} · {profile.Name}");
+        ConfirmButton.IsEnabled = available;
         AudioSummaryText.Text = !string.IsNullOrWhiteSpace(profile.DefaultAudioDeviceName)
-            ? Loc.F("Hud.AudioPrefix", profile.DefaultAudioDeviceName)
-            : Loc.T("Hud.AudioNone");
-
-        if (RootGrid.IsLoaded)
-        {
-            FitWindowToContentAndAnchor();
-        }
+            ? profile.DefaultAudioDeviceName
+            : App.Controller.CurrentAudioDevices.FirstOrDefault(a => a.Id == profile.DefaultAudioDeviceId)?.Name
+                ?? Loc.T("Hud.AudioNone");
+        ToolTipService.SetToolTip(AudioSummaryText, AudioSummaryText.Text);
+        RenderScreens(profile);
+        if (RootGrid.IsLoaded) FitWindowToContentAndAnchor();
     }
 
-    private void RenderProfileTabs()
+    private void RenderScreens(DisplayProfile profile)
     {
-        ProfileTabsPanel.Children.Clear();
-        var palette = App.Controller.DynamicAccent.CurrentPalette;
-
-        var liveMonitors = App.Controller.CurrentMonitors;
-
-        for (int i = 0; i < _profiles.Count; i++)
+        Screens.Children.Clear();
+        var entries = profile.Monitors.Where(m => m.Action != MonitorAction.Ignore).ToList();
+        var primary = entries.FirstOrDefault(m => m.Action == MonitorAction.Enable && m.IsPrimary)
+            ?? entries.FirstOrDefault(m => m.Action == MonitorAction.Enable);
+        var live = App.Controller.CurrentMonitors.Where(m => m.IsAvailable).ToList();
+        IReadOnlyList<MonitorProfileEntry> missing = IsCurrentProfileSelectable
+            ? [] : ProfileValidator.GetUnavailableEnabledMonitors(profile, live);
+        VideoSummaryText.Foreground = missing.Count > 0 ? new SolidColorBrush(BannerVisuals.Amber)
+            : new SolidColorBrush(Color.FromArgb(255, 210, 223, 238));
+        if (missing.Count > 0)
+            VideoSummaryText.Text = Loc.F("Monitors.ProfileMissingTip",
+                string.Join(", ", missing.Select(m => m.MonitorFriendlyName)));
+        else if (primary is null)
+            VideoSummaryText.Text = Loc.T(entries.Count == 0 ? "Hud.VideoNone" : "Hud.Disconnect");
+        else
         {
-            int capturedIdx = i;
-            var prof = _profiles[i];
-            bool isUnavailable = _unavailableProfileIds.Contains(prof.Id);
-            bool isSelected = i == _currentIndex && !isUnavailable;
-
-            var tab = new Button
-            {
-                Content = isUnavailable ? $"{prof.Name} ⚠" : prof.Name,
-                IsEnabled = !isUnavailable,
-                Opacity = isUnavailable ? 0.45 : 1.0,
-                FontSize = 12,
-                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
-                Padding = new Thickness(10, 4, 10, 4),
-                MinHeight = 0,
-                MinWidth = 0,
-                CornerRadius = new CornerRadius(5),
-                Background = new SolidColorBrush(isSelected
-                    ? palette.AccentSoft
-                    : Colors.Transparent),
-                BorderBrush = new SolidColorBrush(isSelected
-                    ? palette.AccentBorder
-                    : isUnavailable
-                        ? Color.FromArgb(95, 245, 158, 11)
-                        : Colors.Transparent),
-                BorderThickness = new Thickness(1),
-                Foreground = isSelected
-                    ? (Brush)Application.Current.Resources["GraphitePrimaryTextBrush"]
-                    : (Brush)Application.Current.Resources["GraphiteMutedTextBrush"]
-            };
-
-            if (isUnavailable)
-            {
-                var missing = ProfileValidator.GetUnavailableEnabledMonitors(prof, liveMonitors);
-                if (missing.Count > 0)
-                {
-                    string missingNames = string.Join(", ", missing.Select(e =>
-                        string.IsNullOrWhiteSpace(e.MonitorFriendlyName) ? e.MonitorId : e.MonitorFriendlyName));
-                    ToolTipService.SetToolTip(tab, Loc.F("Monitors.ProfileMissingTip", missingNames));
-                }
-            }
-            else
-            {
-                tab.Click += (_, _) => SelectProfileIndex(capturedIdx, playSound: true);
-            }
-
-            ProfileTabsPanel.Children.Add(tab);
+            var monitor = MonitorMatchResolver.FindMonitorForEntry(primary, live, profile.Monitors);
+            bool allow = !App.Controller.Config.Settings.ProtectWindowsDisplaySettings;
+            bool mode = allow && primary.OverrideDisplaySettings;
+            bool hdr = allow && primary.HdrState != HdrAction.Ignore
+                ? primary.HdrState == HdrAction.Enable : monitor?.HdrEnabled == true;
+            string spec = BannerVisuals.VideoMode(
+                mode ? primary.Width ?? monitor?.Width : monitor?.Width,
+                mode ? primary.Height ?? monitor?.Height : monitor?.Height,
+                mode ? primary.RefreshRateHz ?? monitor?.RefreshRateHz : monitor?.RefreshRateHz, hdr);
+            var name = monitor?.FriendlyName ?? primary.MonitorFriendlyName;
+            VideoSummaryText.Text = string.IsNullOrEmpty(spec) ? name : $"{name} · {spec}";
         }
-    }
+        ToolTipService.SetToolTip(VideoSummaryText, VideoSummaryText.Text);
 
-    private void RenderMiniMonitorDiagram(DisplayProfile profile)
-    {
-        MiniDiagramGrid.Children.Clear();
-        MiniDiagramGrid.ColumnDefinitions.Clear();
-        var palette = App.Controller.DynamicAccent.CurrentPalette;
-
-        var monitors = profile.Monitors
-            .Where(m => m.Action != MonitorAction.Ignore)
-            .OrderByDescending(m => m.Action == MonitorAction.Enable && m.IsPrimary)
-            .ThenByDescending(m => m.Action == MonitorAction.Enable)
-            .ToList();
-
-        if (monitors.Count == 0)
+        // Center the primary panel. Keep the remaining displays in profile order.
+        if (primary is not null)
         {
-            MiniDiagramGrid.Children.Add(new TextBlock
-            {
-                Text = Loc.F("Hud.NoDisplayChanges", profile.Name),
-                FontSize = 12,
-                Foreground = (Brush)Application.Current.Resources["GraphiteMutedTextBrush"],
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-            return;
+            entries.Remove(primary);
+            entries.Insert(entries.Count / 2, primary);
         }
-
-        bool isLight = App.Controller.ThemeService.IsLightTheme;
-        var availableLive = App.Controller.CurrentMonitors.Where(l => l.IsAvailable).ToList();
-
-        for (int i = 0; i < monitors.Count; i++)
+        foreach (var entry in entries)
         {
-            var m = monitors[i];
-            bool active = m.Action == MonitorAction.Enable;
-            bool primary = active && m.IsPrimary;
-            bool isPhysicallyUnavailable = active &&
-                MonitorMatchResolver.FindMonitorForEntry(m, availableLive, profile.Monitors) is null;
-
-            MiniDiagramGrid.ColumnDefinitions.Add(new ColumnDefinition
-            {
-                Width = new GridLength(primary ? 1.35 : 1.0, GridUnitType.Star)
-            });
-
-            var card = new Border
-            {
-                Height = 56,
-                CornerRadius = new CornerRadius(6),
-                Padding = new Thickness(8, 6, 8, 6),
-                Background = new SolidColorBrush(isPhysicallyUnavailable
-                    ? Color.FromArgb(isLight ? (byte)28 : (byte)34, 245, 158, 11)
-                    : primary
-                        ? Color.FromArgb(isLight ? (byte)30 : (byte)40, palette.Accent.R, palette.Accent.G, palette.Accent.B)
-                        : active
-                            ? (isLight ? Color.FromArgb(255, 255, 255, 255) : Color.FromArgb(255, 26, 29, 36))
-                            : (isLight ? Color.FromArgb(255, 241, 245, 249) : Color.FromArgb(255, 19, 21, 25))),
-                BorderBrush = new SolidColorBrush(isPhysicallyUnavailable
-                    ? Color.FromArgb(215, 245, 158, 11)
-                    : primary
-                        ? palette.Accent
-                        : active
-                            ? (isLight ? Color.FromArgb(255, 203, 213, 225) : Color.FromArgb(255, 75, 85, 99))
-                            : (isLight ? Color.FromArgb(255, 226, 232, 240) : Color.FromArgb(255, 43, 48, 58))),
-                BorderThickness = new Thickness(primary || isPhysicallyUnavailable ? 1.5 : 1.0),
-                Opacity = active ? 1.0 : 0.5
-            };
-
-            var stack = new StackPanel
-            {
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Spacing = 2
-            };
-
-            string shortName = string.IsNullOrWhiteSpace(m.MonitorFriendlyName) ? "Display" : m.MonitorFriendlyName;
-            stack.Children.Add(new TextBlock
-            {
-                Text = isPhysicallyUnavailable ? $"⚠ {shortName}" : (primary ? $"{shortName} ★" : shortName),
-                FontSize = 11,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = active
-                    ? (Brush)Application.Current.Resources["GraphitePrimaryTextBrush"]
-                    : (Brush)Application.Current.Resources["GraphiteMutedTextBrush"],
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-
-            stack.Children.Add(new TextBlock
-            {
-                Text = isPhysicallyUnavailable
-                    ? Loc.T("Hud.Unavailable")
-                    : (primary ? Loc.T("Hud.Primary") : (active ? Loc.T("Hud.Active") : Loc.T("Hud.Standby"))),
-                FontSize = 10,
-                Foreground = isPhysicallyUnavailable
-                    ? new SolidColorBrush(Color.FromArgb(255, 245, 158, 11))
-                    : primary
-                        ? new SolidColorBrush(palette.AccentText)
-                        : (Brush)Application.Current.Resources["GraphiteMutedTextBrush"],
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-
-            card.Child = stack;
-            Grid.SetColumn(card, i);
-            MiniDiagramGrid.Children.Add(card);
+            var screen = new ProfileScreen { VerticalAlignment = VerticalAlignment.Center };
+            screen.SetState(entry.MonitorFriendlyName, _accent.Color, entry.Action == MonitorAction.Enable,
+                entry == primary, missing.Contains(entry));
+            Screens.Children.Add(screen);
         }
     }
 
@@ -420,8 +358,15 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             : (winDpi >= 96 ? winDpi / 96.0 : 1.0);
 
         // Clamp logical width so even at 250%-300% scaling on a TV the toast fits comfortably
-        double maxLogicalW = Math.Max(340.0, (displayArea.WorkArea.Width / scale) - 32.0);
-        double logicalW = Math.Min(466.0, maxLogicalW);
+        double maxLogicalW = Math.Max(1.0, (displayArea.WorkArea.Width / scale) - 32.0);
+        double logicalW = Math.Min(526.0, maxLogicalW);
+        bool compact = logicalW < 440;
+        Body.Padding = compact ? new Thickness(10, 12, 10, 13) : new Thickness(20, 15, 20, 16);
+        DiagramView.Visibility = Screens.Children.Count == 0 || logicalW < 365 ? Visibility.Collapsed : Visibility.Visible;
+        DiagramView.Width = Math.Min(logicalW * 0.35, Screens.Children.Count == 1 ? 120 : 184);
+        ProfileNameText.FontSize = compact ? 25 : 31;
+        CancelButton.Padding = new Thickness(compact ? 7 : 14, 0, compact ? 7 : 14, 0);
+        CancelGlyphBadge.Visibility = compact || !_request.AllowGamepadConfirm ? Visibility.Collapsed : Visibility.Visible;
 
         // Measure the exact XAML height (note: use appWindow.Resize, NOT ResizeClient, because
         // ResizeClient adds ~31px of hidden SM_CYCAPTION when ExtendsContentIntoTitleBar = true!)
@@ -503,7 +448,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         if (_autoConfirmOnTimeout &&
             !XInputCoordinator.IsTriggerControllerConnected(_xInputService, _request.TriggerControllerDeviceId, _request.ControllerSlot))
         {
-            Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+            Finish(selectedProfile: null, playCancelSound: true);
             return;
         }
 
@@ -532,13 +477,13 @@ public sealed partial class ConfirmProfilePromptWindow : Window
                 // Auto-switch countdown mode: B / ○ cancels immediately; A / ✕ applies immediately without waiting
                 if (buttons.HasFlag(XInputButtons.B))
                 {
-                    Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+                    Finish(selectedProfile: null, playCancelSound: true);
                     return;
                 }
 
                 if (buttons.HasFlag(XInputButtons.A) && IsCurrentProfileSelectable)
                 {
-                    Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                    Finish(selectedProfile: CurrentProfile, playCancelSound: false);
                     return;
                 }
             }
@@ -554,11 +499,10 @@ public sealed partial class ConfirmProfilePromptWindow : Window
 
                     double secsLeft = Math.Max(0, (HoldToConfirmDurationMs - _holdElapsedMs) / 1000.0);
                     ConfirmButtonLabel.Text = Loc.F("Hud.Confirming", secsLeft);
-                    ConfirmButton.BorderBrush = new SolidColorBrush(App.Controller.DynamicAccent.CurrentPalette.Accent);
 
                     if (_holdElapsedMs >= HoldToConfirmDurationMs)
                     {
-                        Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                        Finish(selectedProfile: CurrentProfile, playCancelSound: false);
                         return;
                     }
                 }
@@ -569,7 +513,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
                     // B (Xbox) / Circle ○ (PlayStation) cancels immediately with soft chime
                     if (buttons.HasFlag(XInputButtons.B))
                     {
-                        Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+                        Finish(selectedProfile: null, playCancelSound: true);
                         return;
                     }
                 }
@@ -579,9 +523,9 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         if (!holdingConfirm)
         {
             _remainingTimeoutMs = Math.Max(0, _remainingTimeoutMs - deltaMs);
-            TimeoutProgressBar.Value = Math.Clamp((_remainingTimeoutMs / _totalTimeoutMs) * 100.0, 0, 100);
+            TimeoutScale.ScaleX = Math.Clamp(_remainingTimeoutMs / _totalTimeoutMs, 0, 1);
             int secsRemaining = (int)Math.Ceiling(_remainingTimeoutMs / 1000.0);
-            CountdownText.Text = _autoConfirmOnTimeout ? $"→ {secsRemaining}s" : $"{secsRemaining}s";
+            CountdownText.Text = $"{secsRemaining} s";
 
             if (_remainingTimeoutMs <= 0)
             {
@@ -589,11 +533,11 @@ public sealed partial class ConfirmProfilePromptWindow : Window
                     IsCurrentProfileSelectable &&
                     XInputCoordinator.IsTriggerControllerConnected(_xInputService, _request.TriggerControllerDeviceId, _request.ControllerSlot))
                 {
-                    Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                    Finish(selectedProfile: CurrentProfile, playCancelSound: false);
                 }
                 else
                 {
-                    Finish(selectedProfile: null, playCancelSound: false, closeWindow: true);
+                    Finish(selectedProfile: null, playCancelSound: false);
                 }
             }
         }
@@ -606,17 +550,16 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _holdElapsedMs = 0;
         UpdateRadialHoldArc(0);
         ConfirmButtonLabel.Text = _request.AllowGamepadConfirm ? Loc.T("Hud.SwitchHold") : Loc.T("Hud.SwitchNow");
-        ConfirmButton.BorderBrush = (Brush)Application.Current.Resources["GraphiteBorderBrush"];
     }
 
     private void ConfirmButton_Click(object sender, RoutedEventArgs e)
     {
         if (!IsCurrentProfileSelectable) return;
-        Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+        Finish(selectedProfile: CurrentProfile, playCancelSound: false);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) =>
-        Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+        Finish(selectedProfile: null, playCancelSound: true);
 
     private void RootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
     {
@@ -625,13 +568,13 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             e.Handled = true;
             if (IsCurrentProfileSelectable)
             {
-                Finish(selectedProfile: CurrentProfile, playCancelSound: false, closeWindow: true);
+                Finish(selectedProfile: CurrentProfile, playCancelSound: false);
             }
         }
         else if (e.Key == VirtualKey.Escape)
         {
             e.Handled = true;
-            Finish(selectedProfile: null, playCancelSound: true, closeWindow: true);
+            Finish(selectedProfile: null, playCancelSound: true);
         }
         else if (e.Key is VirtualKey.Right or VirtualKey.Tab)
         {
@@ -645,7 +588,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         }
     }
 
-    private void Finish(DisplayProfile? selectedProfile, bool playCancelSound, bool closeWindow)
+    private void Finish(DisplayProfile? selectedProfile, bool playCancelSound)
     {
         if (_completed) return;
         _completed = true;
@@ -656,12 +599,11 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             _soundService.Play(AppSoundEffect.PromptCancelled);
         }
 
-        _tcs.TrySetResult(selectedProfile);
-
-        if (closeWindow)
-        {
-            try { Close(); } catch { }
-        }
+        _profileMotion?.Stop();
+        _selection = selectedProfile;
+        RootGrid.IsHitTestVisible = false;
+        _windowMotion?.Stop();
+        _windowMotion = BannerVisuals.Transition(OuterFrame, 8, onExit: Close);
     }
 
     [DllImport("user32.dll")]

@@ -87,9 +87,12 @@ Turn on your controller from the couch and switch to your TV profile without tou
 - **2-Second Hold-to-Confirm Overlay:** When a controller connects, FrameShift shows a subtle floating switcher. Press **`LB + RB + View`** to cycle profiles, **hold `A` / `✕` for 2 seconds** to confirm, or press **`B` / `○`** to cancel.
 
 <p align="center">
-  <img src="images/guide/workflow-controller-2s.gif" alt="Controller 2-second hold-to-confirm animation" width="460" />
+  <img src="images/controller-prompt.png" alt="Xbox hold to confirm" width="415" />
+  &nbsp;
+  <img src="images/controller-auto.png" alt="PlayStation automatic switch" width="415" />
 </p>
 
+- **Automatic switching.** You have 5 seconds to cancel with `B` or `○`. Disconnecting the controller during the countdown also cancels the switch.
 - **Per-Controller Individual Profiles (`+ Assign controller`):**
   - Assign different profiles to each controller (for example: Xbox controller → `Living Room` with **Automatic (no prompt)**; 8BitDo / PlayStation controller → `Gaming` with **Ask to confirm (2s)**).
   - Choose custom power-off behavior per controller: *Do nothing*, *Restore previous profile*, or *Switch to a specific profile*.
@@ -115,7 +118,7 @@ When **Console Mode** is enabled, FrameShift detects **Steam Big Picture** and *
   <img src="images/osd-xbox.png" alt="Hardware OSD — Xbox Game Mode" width="415" />
 </p>
 
-The OSD shows the active platform, profile name, live video spec (`resolution · refresh rate · HDR`), active audio device, and a mini CAD port map (`PRI` / `OFF` / `NO SIG` with `DP` / `HDMI` labels).
+The overlay shows the platform, profile, resolution, refresh rate, HDR and audio output. Its icon and status text distinguish a successful switch from a partial switch or an error.
 
 ---
 

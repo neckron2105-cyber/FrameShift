@@ -69,6 +69,8 @@ public sealed class XInputCoordinator
     private bool _wasGuideDown;
     private DateTimeOffset _guideDownSinceUtc = DateTimeOffset.MinValue;
     private DateTimeOffset _lastGuidePowerOffHoldUtc = DateTimeOffset.MinValue;
+    private readonly HashSet<string> _guidePowerOffDeviceIds = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<int> _guidePowerOffSlots = [];
     private DateTimeOffset _lastGuideTapUtc = DateTimeOffset.MinValue;
     private bool _wasComboDown;
     private DateTimeOffset _lastShortcutTriggeredUtc = DateTimeOffset.MinValue;
@@ -209,6 +211,7 @@ public sealed class XInputCoordinator
                     (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
                 {
                     _lastGuidePowerOffHoldUtc = now;
+                    RecordPowerOffHoldTargets(newlyDisconnectedControllers, newlyDisconnectedSlots, previousControllers, previousSlots);
                 }
                 _wasGuideDown = false;
                 _guideDownSinceUtc = DateTimeOffset.MinValue;
@@ -223,6 +226,7 @@ public sealed class XInputCoordinator
                         (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
                     {
                         _lastGuidePowerOffHoldUtc = now;
+                        RecordPowerOffHoldTargets(newlyDisconnectedControllers, newlyDisconnectedSlots, previousControllers, previousSlots);
                     }
                     _wasGuideDown = false;
                     _guideDownSinceUtc = DateTimeOffset.MinValue;
@@ -231,6 +235,12 @@ public sealed class XInputCoordinator
 
             bool guideLongHoldActive = (now - _lastGuidePowerOffHoldUtc).TotalMilliseconds < HomePowerOffGraceMs
                 || (_wasGuideDown && _guideDownSinceUtc != DateTimeOffset.MinValue && (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs);
+
+            if (!guideLongHoldActive)
+            {
+                _guidePowerOffDeviceIds.Clear();
+                _guidePowerOffSlots.Clear();
+            }
 
             _connectedSlots = currentSlots;
             _connectedControllers = currentControllers;
@@ -273,14 +283,22 @@ public sealed class XInputCoordinator
                 return false;
             }
 
-            // 1. Handle controller connection -> per-controller profile assignment first, then global fallback
-            // Skip any spurious reconnect bounce while the user is holding Home to power off the Xbox controller.
-            bool hasGenuineNewConnection = (newlyConnectedControllers.Count > 0 || newlyConnectedSlots.Count > 0)
-                && !guideLongHoldActive;
+            // 1. Handle controller connection -> per-controller profile assignment first, then global fallback.
+            // Scope the 4.5s Xbox Home power-off grace ONLY to the controller/slot being powered off so a
+            // genuinely different controller connecting 2 seconds later is NOT ignored.
+            var eligibleNewControllers = guideLongHoldActive
+                ? newlyConnectedControllers.Where(c => !IsSuppressedByPowerOffGrace(c)).ToList()
+                : newlyConnectedControllers;
+            var eligibleNewSlots = guideLongHoldActive
+                ? newlyConnectedSlots.Where(s => !IsSlotSuppressedByPowerOffGrace(s)).ToList()
+                : newlyConnectedSlots;
+
+            bool hasGenuineNewConnection = eligibleNewControllers.Count > 0 ||
+                (newlyConnectedControllers.Count == 0 && eligibleNewSlots.Count > 0);
 
             if (hasGenuineNewConnection && !_promptInFlight)
             {
-                ControllerDeviceInfo? connectedDevice = newlyConnectedControllers.FirstOrDefault();
+                ControllerDeviceInfo? connectedDevice = eligibleNewControllers.FirstOrDefault();
                 ControllerProfileAssignment? assignment = connectedDevice is not null
                     ? FindAssignmentForController(trigger.ControllerAssignments, connectedDevice)
                     : null;
@@ -301,7 +319,7 @@ public sealed class XInputCoordinator
                     return false;
                 }
 
-                int triggerSlot = connectedDevice?.Slot ?? newlyConnectedSlots.FirstOrDefault();
+                int triggerSlot = connectedDevice?.Slot ?? eligibleNewSlots.FirstOrDefault();
                 var glyphStyle = connectedDevice?.GlyphStyle ?? _xInputService.GetControllerStyle(triggerSlot);
                 string controllerLabel = !string.IsNullOrWhiteSpace(assignment?.ControllerName)
                     ? assignment.ControllerName
@@ -421,45 +439,39 @@ public sealed class XInputCoordinator
                     return false;
                 }
 
-                _switchedByXInput = false;
                 string? appliedId = _lastAppliedXInputProfileId ?? trigger.TargetProfileId;
+                DisplayProfile? revertProfile = ResolveDisconnectRevertProfile(config, sessionAssignment, appliedId);
+
+                if (revertProfile is null)
+                {
+                    _switchedByXInput = false;
+                    _lastAppliedXInputProfileId = null;
+                    _activeSessionAssignmentId = null;
+                    return false;
+                }
+
+                _logger.Log(ActivityLevel.Info, "XInput",
+                    $"Controles desconectados → restaurando '{revertProfile.Name}'.");
+                var revertRes = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
+                if (!revertRes.Success)
+                {
+                    // Preserve ownership and recovery snapshot when revert fails (e.g. target display offline).
+                    _logger.Log(ActivityLevel.Warning, "XInput",
+                        $"No se pudo restaurar '{revertProfile.Name}' al desconectar los controles: {revertRes.Message}");
+                    return false;
+                }
+
+                bool revertedToFreeStateSnapshot = ReferenceEquals(revertProfile, _previousCapturedSnapshot) &&
+                    string.IsNullOrWhiteSpace(_previousProfileId);
+                if (revertedToFreeStateSnapshot)
+                {
+                    _profileApplier.SetActiveProfileId(null);
+                }
+
+                _switchedByXInput = false;
                 _lastAppliedXInputProfileId = null;
                 _activeSessionAssignmentId = null;
-
-                DisplayProfile? revertProfile = null;
-                if (sessionAssignment is not null)
-                {
-                    if (sessionAssignment.RevertMode == RuleRevertMode.ApplySpecificProfile &&
-                        !string.IsNullOrWhiteSpace(sessionAssignment.RevertProfileId))
-                    {
-                        revertProfile = config.Profiles.FirstOrDefault(p =>
-                            string.Equals(p.Id, sessionAssignment.RevertProfileId, StringComparison.OrdinalIgnoreCase));
-                    }
-                    else
-                    {
-                        if (!string.IsNullOrWhiteSpace(_previousProfileId) &&
-                            !string.Equals(_previousProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
-                        {
-                            revertProfile = config.Profiles.FirstOrDefault(p =>
-                                string.Equals(p.Id, _previousProfileId, StringComparison.OrdinalIgnoreCase));
-                        }
-                        revertProfile ??= ResolveAlternateProfile(config, appliedId);
-                        revertProfile ??= _previousCapturedSnapshot;
-                    }
-                }
-                else
-                {
-                    revertProfile = ResolveAlternateProfile(config, appliedId);
-                }
-
-                revertProfile ??= _previousCapturedSnapshot;
-                if (revertProfile is not null)
-                {
-                    _logger.Log(ActivityLevel.Info, "XInput",
-                        $"Controles desconectados → restaurando '{revertProfile.Name}'.");
-                    await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
-                    return true;
-                }
+                return true;
             }
 
             return false;
@@ -496,6 +508,7 @@ public sealed class XInputCoordinator
                      (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
             {
                 _lastGuidePowerOffHoldUtc = now;
+                RecordActiveGuideHoldTargets();
             }
         }
         else if (_wasGuideDown)
@@ -504,6 +517,7 @@ public sealed class XInputCoordinator
                 (now - _guideDownSinceUtc).TotalMilliseconds >= HomePowerOffHoldMs)
             {
                 _lastGuidePowerOffHoldUtc = now;
+                RecordActiveGuideHoldTargets();
             }
             _guideDownSinceUtc = DateTimeOffset.MinValue;
         }
@@ -632,6 +646,174 @@ public sealed class XInputCoordinator
         // Target profile has missing monitor(s) -> skip to next available profile
         return ProfileValidator.PickNextAvailableProfile(config.Profiles, _profileApplier.ActiveProfileId, liveMonitors)
             ?? tvProfile;
+    }
+
+    private void RecordActiveGuideHoldTargets()
+    {
+        var slotsHoldingGuide = _connectedSlots
+            .Where(s => _xInputService.GetPressedButtons(s).HasFlag(XInputButtons.Guide))
+            .ToList();
+
+        if (slotsHoldingGuide.Count == 0)
+        {
+            slotsHoldingGuide = _connectedSlots.ToList();
+        }
+
+        foreach (int slot in slotsHoldingGuide)
+        {
+            _guidePowerOffSlots.Add(slot);
+        }
+
+        foreach (var ctrl in _connectedControllers.Values)
+        {
+            if (slotsHoldingGuide.Contains(ctrl.Slot) || slotsHoldingGuide.Count == 0)
+            {
+                _guidePowerOffDeviceIds.Add(ctrl.DeviceId);
+            }
+        }
+    }
+
+    private void RecordPowerOffHoldTargets(
+        IReadOnlyList<ControllerDeviceInfo> disconnectedControllers,
+        IReadOnlyList<int> disconnectedSlots,
+        IReadOnlyDictionary<string, ControllerDeviceInfo> previousControllers,
+        IReadOnlySet<int> previousSlots)
+    {
+        if (disconnectedControllers.Count > 0)
+        {
+            foreach (var c in disconnectedControllers)
+            {
+                _guidePowerOffDeviceIds.Add(c.DeviceId);
+                if (c.Slot >= 0) _guidePowerOffSlots.Add(c.Slot);
+            }
+        }
+        else if (_guidePowerOffDeviceIds.Count == 0)
+        {
+            foreach (var c in previousControllers.Values)
+            {
+                _guidePowerOffDeviceIds.Add(c.DeviceId);
+            }
+        }
+
+        if (disconnectedSlots.Count > 0)
+        {
+            foreach (int slot in disconnectedSlots)
+            {
+                _guidePowerOffSlots.Add(slot);
+            }
+        }
+        else if (_guidePowerOffSlots.Count == 0)
+        {
+            foreach (int slot in previousSlots)
+            {
+                _guidePowerOffSlots.Add(slot);
+            }
+        }
+    }
+
+    private bool IsSuppressedByPowerOffGrace(ControllerDeviceInfo device)
+    {
+        if (_guidePowerOffDeviceIds.Contains(device.DeviceId))
+        {
+            return true;
+        }
+
+        // Synthesized slot fallback (e.g. XINPUT_SLOT_0) on the slot that just powered off
+        if (!device.IsUniqueHardwareId && _guidePowerOffSlots.Contains(device.Slot))
+        {
+            return true;
+        }
+
+        // Slot-only environment with no unique device IDs recorded
+        if (_guidePowerOffDeviceIds.Count == 0 && _guidePowerOffSlots.Contains(device.Slot))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsSlotSuppressedByPowerOffGrace(int slot)
+    {
+        if (_guidePowerOffSlots.Count == 0 && _guidePowerOffDeviceIds.Count == 0)
+        {
+            return true;
+        }
+
+        return _guidePowerOffSlots.Contains(slot);
+    }
+
+    /// <summary>
+    /// Resolves the revert target when all controllers disconnect:
+    /// 1) Explicit revert profile configured on the assignment or global trigger,
+    /// 2) Previous active profile before the controller switched,
+    /// 3) Captured pre-switch snapshot (for free state).
+    /// Never picks an unrelated profile merely by list position.
+    /// </summary>
+    private DisplayProfile? ResolveDisconnectRevertProfile(
+        AppConfig config,
+        ControllerProfileAssignment? sessionAssignment,
+        string? appliedId)
+    {
+        var trigger = config.XInputTrigger;
+
+        if (sessionAssignment is not null)
+        {
+            if (sessionAssignment.RevertMode == RuleRevertMode.ApplySpecificProfile &&
+                !string.IsNullOrWhiteSpace(sessionAssignment.RevertProfileId))
+            {
+                return config.Profiles.FirstOrDefault(p =>
+                    string.Equals(p.Id, sessionAssignment.RevertProfileId, StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (!string.IsNullOrWhiteSpace(_previousProfileId) &&
+                !string.Equals(_previousProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
+            {
+                var prev = config.Profiles.FirstOrDefault(p =>
+                    string.Equals(p.Id, _previousProfileId, StringComparison.OrdinalIgnoreCase));
+                if (prev is not null)
+                {
+                    return prev;
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(trigger.RevertProfileId) &&
+                !string.Equals(trigger.RevertProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
+            {
+                var explicitGlobalRevert = config.Profiles.FirstOrDefault(p =>
+                    string.Equals(p.Id, trigger.RevertProfileId, StringComparison.OrdinalIgnoreCase));
+                if (explicitGlobalRevert is not null)
+                {
+                    return explicitGlobalRevert;
+                }
+            }
+
+            return _previousCapturedSnapshot;
+        }
+
+        if (!string.IsNullOrWhiteSpace(trigger.RevertProfileId) &&
+            !string.Equals(trigger.RevertProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
+        {
+            var explicitRevert = config.Profiles.FirstOrDefault(p =>
+                string.Equals(p.Id, trigger.RevertProfileId, StringComparison.OrdinalIgnoreCase));
+            if (explicitRevert is not null)
+            {
+                return explicitRevert;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(_previousProfileId) &&
+            !string.Equals(_previousProfileId, appliedId, StringComparison.OrdinalIgnoreCase))
+        {
+            var prev = config.Profiles.FirstOrDefault(p =>
+                string.Equals(p.Id, _previousProfileId, StringComparison.OrdinalIgnoreCase));
+            if (prev is not null)
+            {
+                return prev;
+            }
+        }
+
+        return _previousCapturedSnapshot;
     }
 
     private DisplayProfile? ResolveAlternateProfile(

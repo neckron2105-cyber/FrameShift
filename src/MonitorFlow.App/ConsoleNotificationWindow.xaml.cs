@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices;
 using Microsoft.UI;
-using Microsoft.UI.Text;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,39 +14,17 @@ using WinRT.Interop;
 
 namespace MonitorFlow.App;
 
-public enum ConsoleMonitorSlotState
-{
-    Active,
-    Standby,
-    Offline
-}
-
-public sealed record ConsoleNotificationMonitorSlot(
-    string ShortName,
-    string PortLabel,
-    string StatusTag,
-    ConsoleMonitorSlotState State,
-    bool IsPrimary = false,
-    bool IsUltrawide = false);
-
 public sealed record ConsoleNotificationRequest(
     ActiveConsoleView ConsoleView,
-    string PlatformLabel,
     string SyncStatusText,
     string Headline,
     string VideoSpec,
     string AudioSpec,
-    string? ShortcutText,
-    IReadOnlyList<ConsoleNotificationMonitorSlot> Monitors,
+    bool ControllerNotice = false,
     bool IsWarning = false,
     bool IsError = false,
     int DurationMs = 4200);
 
-/// <summary>
-/// Aviso HUD estilo Hardware OSD Telemetry (Variante 2C):
-/// barra de telemetría superior con LED parpadeante, apertura animada tipo persiana,
-/// mapa CAD en vivo de monitores con puertos (DP-1, DP-2, HDMI-1), click-through y sin robar foco.
-/// </summary>
 public sealed partial class ConsoleNotificationWindow : Window
 {
     private static readonly IntPtr HWND_TOPMOST = new(-1);
@@ -61,7 +38,7 @@ public sealed partial class ConsoleNotificationWindow : Window
     private const int SW_SHOWNOACTIVATE = 4;
 
     private readonly DispatcherTimer _timer;
-    private readonly List<FrameworkElement> _syncAnimatedSlots = [];
+    private bool _stackSpecs;
     private Storyboard? _activeStoryboard;
     private double _totalMs;
     private DateTimeOffset _lastTickUtc;
@@ -133,249 +110,40 @@ public sealed partial class ConsoleNotificationWindow : Window
 
     private void ApplyPayload(ConsoleNotificationRequest request)
     {
-        var palette = App.Controller.DynamicAccent.CurrentPalette;
-        Color accent = request.IsError
-            ? Color.FromArgb(255, 239, 68, 68)
-            : request.IsWarning
-                ? Color.FromArgb(255, 245, 158, 11)
-                : request.ConsoleView switch
-                {
-                    ActiveConsoleView.XboxGameMode => Color.FromArgb(255, 16, 185, 129), // Xbox Emerald
-                    ActiveConsoleView.SteamBigPicture => Color.FromArgb(255, 56, 189, 248), // Steam Cyan
-                    _ => palette.Accent
-                };
-
-        var accentBrush = new SolidColorBrush(accent);
-
-        StatusLed.Background = accentBrush;
-        SyncStatusText.Foreground = accentBrush;
-        DrainBarFill.Background = accentBrush;
-
-        OsdFrame.BorderBrush = request.IsError
-            ? new SolidColorBrush(Color.FromArgb(165, 239, 68, 68))
-            : request.IsWarning
-                ? new SolidColorBrush(Color.FromArgb(165, 245, 158, 11))
-                : new SolidColorBrush(Color.FromArgb(56, 255, 255, 255));
-
-        PlatformLabelText.Text = request.PlatformLabel.ToUpperInvariant();
+        bool xbox = request.ConsoleView == ActiveConsoleView.XboxGameMode;
+        bool steam = request.ConsoleView == ActiveConsoleView.SteamBigPicture;
+        var color = request.IsError ? BannerVisuals.Coral : request.IsWarning ? BannerVisuals.Amber :
+            xbox ? BannerVisuals.Emerald : BannerVisuals.Ice;
+        var accent = new SolidColorBrush(color);
+        OsdFrame.Background = BannerVisuals.Gradient(
+            Color.FromArgb(255, (byte)(12 + color.R / 9), (byte)(17 + color.G / 9), (byte)(24 + color.B / 9)),
+            Color.FromArgb(255, 13, 18, 28));
+        Hexagon.Fill = new SolidColorBrush(BannerVisuals.Tint(color, 24));
+        Hexagon.Stroke = new SolidColorBrush(BannerVisuals.Tint(color, 95));
+        Edges.Stroke = Check.Stroke = Warning.Stroke = Failure.Stroke = accent;
+        Check.Visibility = request.IsError || request.IsWarning ? Visibility.Collapsed : Visibility.Visible;
+        Warning.Visibility = request.IsWarning && !request.IsError ? Visibility.Visible : Visibility.Collapsed;
+        Failure.Visibility = request.IsError ? Visibility.Visible : Visibility.Collapsed;
+        StatusLed.Fill = SyncStatusText.Foreground = accent;
         SyncStatusText.Text = request.SyncStatusText.ToUpperInvariant();
-
-        if (!string.IsNullOrWhiteSpace(request.ShortcutText))
-        {
-            ShortcutText.Text = request.ShortcutText.ToUpperInvariant();
-            ShortcutText.Visibility = Visibility.Visible;
-        }
-        else
-        {
-            ShortcutText.Visibility = Visibility.Collapsed;
-        }
-
-        HeadlineText.Text = request.Headline.ToUpperInvariant();
-        VideoLabelText.Text = Loc.T("Console.VideoSignalLabel");
-        AudioLabelText.Text = Loc.T("Console.AudioOutputLabel");
-        VideoSpecText.Text = string.IsNullOrWhiteSpace(request.VideoSpec) ? "—" : request.VideoSpec.ToUpperInvariant();
-        AudioSpecText.Text = string.IsNullOrWhiteSpace(request.AudioSpec) ? "—" : request.AudioSpec.ToUpperInvariant();
-
-        BuildCadMonitorMap(request.Monitors);
-    }
-
-    private void BuildCadMonitorMap(IReadOnlyList<ConsoleNotificationMonitorSlot> monitors)
-    {
-        MonitorTopologyPanel.Children.Clear();
-        _syncAnimatedSlots.Clear();
-
-        if (monitors.Count == 0)
-        {
-            TopologyDivider.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        TopologyDivider.Visibility = Visibility.Visible;
-
-        foreach (var mon in monitors.Take(4))
-        {
-            var stack = new StackPanel
-            {
-                Spacing = 4,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Bottom
-            };
-
-            double boxW = mon.IsUltrawide ? 64 : (mon.IsPrimary ? 58 : 48);
-            double boxH = mon.IsUltrawide ? 34 : (mon.IsPrimary ? 38 : 32);
-
-            (Brush bg, Brush border, Brush fg, double tagOpacity, double borderThick) = mon.State switch
-            {
-                ConsoleMonitorSlotState.Active => (
-                    (Brush)new SolidColorBrush(Color.FromArgb(255, 250, 250, 250)),
-                    new SolidColorBrush(Colors.White),
-                    new SolidColorBrush(Color.FromArgb(255, 9, 9, 11)),
-                    0.72,
-                    1.5),
-                ConsoleMonitorSlotState.Offline => (
-                    new SolidColorBrush(Color.FromArgb(255, 43, 26, 4)),
-                    new SolidColorBrush(Color.FromArgb(255, 245, 158, 11)),
-                    new SolidColorBrush(Color.FromArgb(255, 251, 191, 36)),
-                    0.90,
-                    1.5),
-                _ => (
-                    new SolidColorBrush(Color.FromArgb(255, 20, 20, 24)),
-                    new SolidColorBrush(Color.FromArgb(46, 255, 255, 255)),
-                    new SolidColorBrush(Color.FromArgb(92, 255, 255, 255)),
-                    0.72,
-                    1.0)
-            };
-
-            var innerStack = new StackPanel
-            {
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Spacing = 1
-            };
-
-            innerStack.Children.Add(new TextBlock
-            {
-                Text = mon.ShortName.ToUpperInvariant(),
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 10,
-                FontWeight = FontWeights.Bold,
-                Foreground = fg,
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-
-            if (!string.IsNullOrWhiteSpace(mon.StatusTag))
-            {
-                innerStack.Children.Add(new TextBlock
-                {
-                    Text = mon.StatusTag.ToUpperInvariant(),
-                    FontFamily = new FontFamily("Consolas"),
-                    FontSize = 8.5,
-                    FontWeight = FontWeights.Bold,
-                    Foreground = fg,
-                    Opacity = tagOpacity,
-                    HorizontalAlignment = HorizontalAlignment.Center
-                });
-            }
-
-            var screenBox = new Border
-            {
-                Width = boxW,
-                Height = boxH,
-                CornerRadius = new CornerRadius(2),
-                Background = bg,
-                BorderBrush = border,
-                BorderThickness = new Thickness(borderThick),
-                Child = innerStack,
-                RenderTransform = new TranslateTransform()
-            };
-
-            stack.Children.Add(screenBox);
-
-            stack.Children.Add(new TextBlock
-            {
-                Text = mon.PortLabel.ToUpperInvariant(),
-                FontFamily = new FontFamily("Consolas"),
-                FontSize = 9,
-                CharacterSpacing = 45,
-                Foreground = new SolidColorBrush(Color.FromArgb(115, 255, 255, 255)),
-                HorizontalAlignment = HorizontalAlignment.Center
-            });
-
-            if (mon.State is ConsoleMonitorSlotState.Active or ConsoleMonitorSlotState.Offline)
-            {
-                _syncAnimatedSlots.Add(screenBox);
-            }
-
-            MonitorTopologyPanel.Children.Add(stack);
-        }
+        DrainBarFill.Background = BannerVisuals.Gradient(BannerVisuals.Tint(color, 130), color);
+        HeadlineText.Text = request.Headline;
+        VideoSpecText.Text = request.VideoSpec;
+        AudioSpecText.Text = request.AudioSpec;
+        VideoIcon.Glyph = request.ControllerNotice ? "\uE7FC" : "\uE7F4";
+        XboxIcon.Visibility = xbox ? Visibility.Visible : Visibility.Collapsed;
+        SteamIcon.Visibility = steam ? Visibility.Visible : Visibility.Collapsed;
+        PlatformLabelText.Text = xbox ? "Xbox" : steam ? "Steam" : "FrameShift";
+        PlatformSub.Text = steam ? "Big Picture" : Loc.T("Hud.Game");
+        _stackSpecs = request.ControllerNotice || request.VideoSpec.Length + request.AudioSpec.Length > 46;
     }
 
     private void PlayEntranceAnimation()
     {
         if (_closed) return;
-
         _activeStoryboard?.Stop();
-        var sb = new Storyboard();
-        var easeOut = new CubicEase { EasingMode = EasingMode.EaseOut };
-
-        // 1. Hardware OSD shutter reveal + crisp vertical snap (320ms)
-        var fadeIn = new DoubleAnimation
-        {
-            From = 0.0,
-            To = 1.0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(200)),
-            EasingFunction = easeOut
-        };
-        Storyboard.SetTarget(fadeIn, OsdFrame);
-        Storyboard.SetTargetProperty(fadeIn, "Opacity");
-        sb.Children.Add(fadeIn);
-
-        var slideY = new DoubleAnimation
-        {
-            From = -14.0,
-            To = 0.0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(320)),
-            EasingFunction = easeOut
-        };
-        Storyboard.SetTarget(slideY, OsdTransform);
-        Storyboard.SetTargetProperty(slideY, "TranslateY");
-        sb.Children.Add(slideY);
-
-        var scaleY = new DoubleAnimation
-        {
-            From = 0.84,
-            To = 1.0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(320)),
-            EasingFunction = easeOut
-        };
-        Storyboard.SetTarget(scaleY, OsdTransform);
-        Storyboard.SetTargetProperty(scaleY, "ScaleY");
-        sb.Children.Add(scaleY);
-
-        // 2. Status LED crisp double-blink (hardware lock indicator)
-        var ledBlink = new DoubleAnimationUsingKeyFrames();
-        ledBlink.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(0), Value = 1.0 });
-        ledBlink.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(140), Value = 0.18 });
-        ledBlink.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(280), Value = 1.0 });
-        ledBlink.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(420), Value = 0.18 });
-        ledBlink.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = TimeSpan.FromMilliseconds(560), Value = 1.0 });
-        Storyboard.SetTarget(ledBlink, StatusLed);
-        Storyboard.SetTargetProperty(ledBlink, "Opacity");
-        sb.Children.Add(ledBlink);
-
-        // 3. Active/offline CAD monitor boxes lock upward into sync
-        for (int i = 0; i < _syncAnimatedSlots.Count; i++)
-        {
-            var slot = _syncAnimatedSlots[i];
-            var delay = TimeSpan.FromMilliseconds(120 + i * 55);
-
-            var slotY = new DoubleAnimation
-            {
-                From = 6.0,
-                To = 0.0,
-                BeginTime = delay,
-                Duration = new Duration(TimeSpan.FromMilliseconds(260)),
-                EasingFunction = easeOut
-            };
-            Storyboard.SetTarget(slotY, slot.RenderTransform);
-            Storyboard.SetTargetProperty(slotY, "Y");
-            sb.Children.Add(slotY);
-
-            var slotOp = new DoubleAnimation
-            {
-                From = 0.25,
-                To = 1.0,
-                BeginTime = delay,
-                Duration = new Duration(TimeSpan.FromMilliseconds(240)),
-                EasingFunction = easeOut
-            };
-            Storyboard.SetTarget(slotOp, slot);
-            Storyboard.SetTargetProperty(slotOp, "Opacity");
-            sb.Children.Add(slotOp);
-        }
-
-        _activeStoryboard = sb;
-        sb.Begin();
+        _activeStoryboard = BannerVisuals.Transition(OsdFrame, -14,
+            check: Check.Visibility == Visibility.Visible ? CheckReveal : null);
     }
 
     private void PlayExitAndClose()
@@ -384,41 +152,11 @@ public sealed partial class ConsoleNotificationWindow : Window
         _closing = true;
         _timer.Stop();
         _activeStoryboard?.Stop();
-
-        var sb = new Storyboard();
-        var easeIn = new CubicEase { EasingMode = EasingMode.EaseIn };
-
-        var fadeOut = new DoubleAnimation
+        _activeStoryboard = BannerVisuals.Transition(OsdFrame, -10, onExit: () =>
         {
-            To = 0.0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(200)),
-            EasingFunction = easeIn
-        };
-        Storyboard.SetTarget(fadeOut, OsdFrame);
-        Storyboard.SetTargetProperty(fadeOut, "Opacity");
-        sb.Children.Add(fadeOut);
-
-        var slideOut = new DoubleAnimation
-        {
-            To = -10.0,
-            Duration = new Duration(TimeSpan.FromMilliseconds(200)),
-            EasingFunction = easeIn
-        };
-        Storyboard.SetTarget(slideOut, OsdTransform);
-        Storyboard.SetTargetProperty(slideOut, "TranslateY");
-        sb.Children.Add(slideOut);
-
-        sb.Completed += (_, _) =>
-        {
-            if (!_closed)
-            {
-                _closed = true;
-                try { Close(); } catch { }
-            }
-        };
-
-        _activeStoryboard = sb;
-        sb.Begin();
+            // A new notification may have reused this window during the fade.
+            if (_closing && !_closed) Close();
+        });
     }
 
     private void ConfigureNoActivateTopmostChrome()
@@ -459,12 +197,21 @@ public sealed partial class ConsoleNotificationWindow : Window
             ? RootGrid.XamlRoot.RasterizationScale
             : (winDpi >= 96 ? winDpi / 96.0 : 1.0);
 
-        double maxLogicalW = Math.Max(460.0, (displayArea.WorkArea.Width / scale) - 48.0);
-        double logicalW = Math.Min(700.0, maxLogicalW);
-
-        RootGrid.Measure(new Size(logicalW - 2.0, double.PositiveInfinity));
-        double measuredH = RootGrid.DesiredSize.Height + 10.0;
-        double logicalH = measuredH > 100.0 ? Math.Ceiling(measuredH) : 140.0;
+        double logicalW = Math.Min(600, Math.Max(1, displayArea.WorkArea.Width / scale - 32));
+        bool stacked = _stackSpecs || logicalW < 540;
+        Platform.Visibility = logicalW < 440 ? Visibility.Collapsed : Visibility.Visible;
+        PlatformText.Visibility = logicalW < 510 ? Visibility.Collapsed : Visibility.Visible;
+        Mark.Width = logicalW < 480 ? 42 : 62;
+        HeadlineText.FontSize = logicalW < 480 ? 22 : 27;
+        Divider.Visibility = stacked ? Visibility.Collapsed : Visibility.Visible;
+        Grid.SetColumnSpan(VideoSpecText, stacked ? 4 : 1);
+        Grid.SetRow(AudioIcon, stacked ? 1 : 0);
+        Grid.SetColumn(AudioIcon, stacked ? 0 : 3);
+        Grid.SetRow(AudioSpecText, stacked ? 1 : 0);
+        Grid.SetColumn(AudioSpecText, stacked ? 1 : 4);
+        Grid.SetColumnSpan(AudioSpecText, stacked ? 4 : 1);
+        RootGrid.Measure(new Size(logicalW, double.PositiveInfinity));
+        double logicalH = Math.Ceiling(RootGrid.DesiredSize.Height);
 
         int outerW = (int)Math.Round(logicalW * scale);
         int outerH = (int)Math.Round(logicalH * scale);

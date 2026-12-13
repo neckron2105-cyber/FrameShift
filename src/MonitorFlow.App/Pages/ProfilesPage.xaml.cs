@@ -919,11 +919,87 @@ public sealed partial class ProfilesPage : Page
         ReloadProfilesList(clone.Id);
     }
 
-    private void DeleteProfileButton_Click(object sender, RoutedEventArgs e)
+    private async void DeleteProfileButton_Click(object sender, RoutedEventArgs e)
     {
         if (_selectedProfile is null) return;
-        string name = _selectedProfile.Name;
-        App.Controller.DeleteProfile(_selectedProfile);
+        var profileToDelete = _selectedProfile;
+        string name = profileToDelete.Name;
+        string? reassignTargetId = null;
+
+        var refs = App.Controller.GetProfileReferences(profileToDelete);
+        if (refs.HasReferences)
+        {
+            var summaryLines = new List<string>();
+            if (refs.DisplayRuleTargets.Count > 0)
+                summaryLines.Add($"• Display rules (target): {string.Join(", ", refs.DisplayRuleTargets)}");
+            if (refs.DisplayRuleReverts.Count > 0)
+                summaryLines.Add($"• Display rules (revert): {string.Join(", ", refs.DisplayRuleReverts)}");
+            if (refs.ProcessRuleTargets.Count > 0)
+                summaryLines.Add($"• App/game rules (target): {string.Join(", ", refs.ProcessRuleTargets)}");
+            if (refs.ProcessRuleReverts.Count > 0)
+                summaryLines.Add($"• App/game rules (revert): {string.Join(", ", refs.ProcessRuleReverts)}");
+            if (refs.ControllerAssignmentTargets.Count > 0)
+                summaryLines.Add($"• Controller profiles (target): {string.Join(", ", refs.ControllerAssignmentTargets)}");
+            if (refs.ControllerAssignmentReverts.Count > 0)
+                summaryLines.Add($"• Controller profiles (revert): {string.Join(", ", refs.ControllerAssignmentReverts)}");
+            if (refs.IsDefaultControllerTarget || refs.IsDefaultControllerRevert)
+                summaryLines.Add("• Default controller trigger");
+            if (refs.IsGamingModeTarget || refs.IsGamingModeRevert)
+                summaryLines.Add("• Console / Gaming Mode");
+
+            var otherProfiles = App.Controller.Config.Profiles
+                .Where(p => !string.Equals(p.Id, profileToDelete.Id, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var body = new StackPanel { Spacing = 10 };
+            body.Children.Add(new TextBlock
+            {
+                Text = Loc.F("Profiles.DeleteRefsIntro", name),
+                TextWrapping = TextWrapping.Wrap
+            });
+            body.Children.Add(new TextBlock
+            {
+                Text = string.Join(Environment.NewLine, summaryLines),
+                TextWrapping = TextWrapping.Wrap,
+                Opacity = 0.85
+            });
+
+            var actionCombo = new ComboBox
+            {
+                Header = Loc.T("Profiles.DeleteRefsActionHeader"),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            actionCombo.Items.Add(Loc.T("Profiles.DeleteRefsRemoveOption"));
+            foreach (var other in otherProfiles)
+            {
+                actionCombo.Items.Add(Loc.F("Profiles.DeleteRefsReassignOption", other.Name));
+            }
+            actionCombo.SelectedIndex = 0;
+            body.Children.Add(actionCombo);
+
+            var dialog = new ContentDialog
+            {
+                Title = Loc.T("Profiles.DeleteRefsTitle"),
+                Content = body,
+                PrimaryButtonText = Loc.T("Profiles.DeleteConfirm"),
+                CloseButtonText = Loc.T("Profiles.DeleteCancel"),
+                DefaultButton = ContentDialogButton.Close,
+                XamlRoot = XamlRoot
+            };
+
+            var choice = await dialog.ShowAsync();
+            if (choice != ContentDialogResult.Primary)
+            {
+                return;
+            }
+
+            if (actionCombo.SelectedIndex > 0 && actionCombo.SelectedIndex - 1 < otherProfiles.Count)
+            {
+                reassignTargetId = otherProfiles[actionCombo.SelectedIndex - 1].Id;
+            }
+        }
+
+        App.Controller.DeleteProfile(profileToDelete, reassignTargetId);
         _selectedProfile = null;
         ReloadProfilesList();
         ShowInfo(InfoBarSeverity.Informational, Loc.F("Profiles.DeletedOk", name));

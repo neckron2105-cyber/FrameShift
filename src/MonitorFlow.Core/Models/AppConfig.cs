@@ -120,6 +120,7 @@ public sealed class AppSettings
     /// <summary>
     /// Atajo global de teclado para abrir el mismo selector flotante de perfiles que el control (ej. Ctrl + Alt + P).
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public HotkeyBinding? QuickSwitchHotkey { get; set; } = new()
     {
         Modifiers = 3, // Ctrl + Alt

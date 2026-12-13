@@ -35,13 +35,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/osd-steam.png" alt="Hardware OSD — Steam Big Picture" width="405" />
+  <img src="docs/images/osd-steam-es.png" alt="Hardware OSD — Steam Big Picture" width="405" />
   &nbsp;
-  <img src="docs/images/osd-xbox.png" alt="Hardware OSD — Xbox Game Mode" width="405" />
+  <img src="docs/images/osd-xbox-es.png" alt="Hardware OSD — Xbox Game Mode" width="405" />
 </p>
 
 <p align="center">
-  <img src="docs/images/controller-prompt.png" alt="Confirmación de 2 segundos desde el control" width="440" />
+  <img src="docs/images/controller-prompt-es.png" alt="Confirmación de 2 segundos desde el control" width="440" />
 </p>
 
 ---
@@ -60,11 +60,11 @@
 
 ### Modo Consola y Hardware OSD
 - **Detección automática de vista consola:** Detecta **Steam Big Picture** y **Xbox App / Modo de Juego de Windows** con cambio automático opcional y reversión al salir, respetando siempre cambios manuales posteriores.
-- **Hardware OSD no intrusivo:** Aviso superior animado, transparente a clics y sin robar foco (`WS_EX_NOACTIVATE | WS_EX_TRANSPARENT`) con telemetría de video/audio y mapa CAD de puertos (`DP` / `HDMI` / `NO SIG`).
+- **Avisos durante el juego.** El banner superior muestra el perfil, el estado del cambio, la señal de video y la salida de audio. Los clics pasan al juego y el aviso se cierra solo.
 
 ### Controles Xbox (XInput) y PlayStation (DS4 / DualSense)
-- **Perfiles por control individual:** Asigna perfiles distintos a cada mando con opción de cambio automático inmediato sin preguntar y reversión personalizable al apagarse.
-- **Confirmación segura de 2 segundos:** Confirma desde el sofá manteniendo `A` / `✕` durante 2 segundos, o alterna entre perfiles con `LB + RB + View`.
+- **Perfiles por control.** El cambio automático deja 5 segundos para cancelar. Puedes elegir qué hacer cuando se desconecta cada control.
+- **Selector de escritorio.** Revisa las pantallas y el audio, cambia de perfil con `LB + RB + View` o abre la lista desde el contador. Mantén `A` o `✕` durante 2 segundos para confirmar.
 - **Protecciones reales de uso diario:** Protección contra descarga de batería en medio de un juego, bloqueo multi-control (un segundo mando no interrumpe la sesión del primero) y filtro al apagar un mando Xbox manteniendo presionado el botón Home.
 
 ### Diseño nativo y resiliencia

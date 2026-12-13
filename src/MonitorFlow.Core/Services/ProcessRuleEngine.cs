@@ -146,19 +146,25 @@ public sealed class ProcessRuleEngine
                 return false;
             }
 
+            var previousRunning = _lastRunningProcesses;
             var currentRunning = _processService.GetRunningProcessNames().ToHashSet(StringComparer.OrdinalIgnoreCase);
             var enabledRules = config.ProcessRules
                 .Where(r => r.IsEnabled && !string.IsNullOrWhiteSpace(r.ProcessName))
                 .OrderBy(r => r.Priority)
                 .ToList();
 
-            // 1. Check if any currently active process rule has EXITED -> revert
+            // 1. Check if any currently active process rule has been disabled or EXITED -> revert
             foreach (var activeRuleId in _activeRuleRestores.Keys.ToList())
             {
                 var rule = config.ProcessRules.FirstOrDefault(r => r.Id == activeRuleId);
-                if (rule is null)
+                if (rule is null || !rule.IsEnabled)
                 {
                     _activeRuleRestores.Remove(activeRuleId);
+                    if (rule is not null)
+                    {
+                        _logger.Log(ActivityLevel.Info, "Reglas por App",
+                            $"Regla '{rule.Name}' desactivada durante la sesión; se cancela su reversión pendiente.");
+                    }
                     continue;
                 }
 
@@ -170,7 +176,6 @@ public sealed class ProcessRuleEngine
 
                 var snapshot = _activeRuleRestores[activeRuleId];
                 _activeRuleRestores.Remove(activeRuleId);
-                _lastRunningProcesses = currentRunning;
 
                 if (rule.RevertMode == RuleRevertMode.DoNothing)
                 {
@@ -204,6 +209,9 @@ public sealed class ProcessRuleEngine
 
                 if (revertProfile is not null)
                 {
+                    // Remove only the exited process from _lastRunningProcesses so any newly started
+                    // process in this same poll interval is still detected after cooldown.
+                    _lastRunningProcesses.Remove(procKey);
                     _logger.Log(ActivityLevel.Info, "Reglas por App",
                         $"'{procKey}' cerrado → restaurando perfil '{revertProfile.Name}'.");
                     await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
@@ -211,14 +219,14 @@ public sealed class ProcessRuleEngine
                 }
             }
 
-            // 2. Check for newly started matching process
+            // 2. Check for newly started matching process (always compared against previousRunning snapshot)
             foreach (var rule in enabledRules)
             {
                 string procKey = ProcessService.NormalizeProcessName(rule.ProcessName);
                 if (string.IsNullOrWhiteSpace(procKey)) continue;
 
                 bool isRunningNow = currentRunning.Contains(procKey);
-                bool wasRunningBefore = _lastRunningProcesses.Contains(procKey);
+                bool wasRunningBefore = previousRunning.Contains(procKey);
 
                 if (!isRunningNow || wasRunningBefore || _activeRuleRestores.ContainsKey(rule.Id))
                 {

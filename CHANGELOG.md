@@ -12,6 +12,12 @@ All notable changes to **FrameShift** will be documented in this file.
 - **Clean uninstall:** The uninstaller also removes the startup entry of the copy it uninstalls.
 - **Game Bar (`Win + G`) no longer counts as console mode:** Opening it keeps the current state.
 - **Rotated displays stay rotated** after editing and saving their profile.
+- **Steam Big Picture is detected when Steam is not in English:** FrameShift now recognizes translated window titles that keep "Big Picture", such as "Modo Big Picture de Steam".
+- **The controller selector no longer takes focus from Steam or the game,** so the controller keeps working while it is open. Mouse clicks still work.
+- **The selector and console banners open on the monitor in use** when you have several.
+
+### UX Improvements
+- **Change profiles with the D-Pad:** `←` / `→` switch profiles in the controller selector, alongside `LB + RB + View`. Works with Xbox and PlayStation controllers.
 
 ### Languages
 - **FrameShift follows the Windows language by default** (Spanish on Spanish Windows, English otherwise). Existing installations keep their choice.

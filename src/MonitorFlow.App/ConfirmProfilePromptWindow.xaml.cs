@@ -38,6 +38,8 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     private readonly HashSet<string> _unavailableProfileIds;
     private readonly bool _isPlayStation;
     private readonly bool _autoConfirmOnTimeout;
+    private readonly bool _takesFocus;
+    private readonly string? _initialActiveProfileId;
     private readonly SolidColorBrush _accent;
     private Storyboard? _windowMotion;
     private Storyboard? _profileMotion;
@@ -80,6 +82,12 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         _request = request;
         _isPlayStation = request.GlyphStyle == ControllerGlyphStyle.PlayStation;
         _autoConfirmOnTimeout = request.AutoConfirmOnTimeout;
+        // Xbox controllers can be read in the background. Windows may not deliver native PlayStation input
+        // to a window without focus, so with only those connected the selector takes it.
+        var slots = xInputService.GetConnectedSlots();
+        _takesFocus = !request.AllowGamepadConfirm ||
+            (slots.Count > 0 && slots.All(s => s >= XInputService.PlayStationSlotBase));
+        _initialActiveProfileId = App.Controller.ProfileApplier.ActiveProfileId;
         _totalTimeoutMs = Math.Clamp(request.TimeoutSeconds, 3, 60) * 1000.0;
         _remainingTimeoutMs = _totalTimeoutMs;
         _lastTickUtc = DateTimeOffset.UtcNow;
@@ -150,7 +158,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
         {
             FitWindowToContentAndAnchor();
             _windowMotion = BannerVisuals.Transition(OuterFrame, 12);
-            if (!_request.AllowGamepadConfirm)
+            if (_takesFocus)
             {
                 (_autoConfirmOnTimeout || !IsCurrentProfileSelectable ? CancelButton : ConfirmButton).Focus(FocusState.Programmatic);
             }
@@ -231,7 +239,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
     {
         if (_completed || _windowClosed) return;
 
-        if (_request.AllowGamepadConfirm && _hwnd != IntPtr.Zero)
+        if (!_takesFocus && _hwnd != IntPtr.Zero)
         {
             // Keep focus on Steam Big Picture / active game so Steam Input does NOT switch
             // the controller out of Big Picture/XInput mode while the floating selector is visible.
@@ -365,7 +373,7 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             presenter.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
         }
 
-        if (_request.AllowGamepadConfirm && _hwnd != IntPtr.Zero)
+        if (!_takesFocus && _hwnd != IntPtr.Zero)
         {
             long exStyle = GetWindowLongPtr(_hwnd, GWL_EXSTYLE).ToInt64();
             exStyle |= WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
@@ -489,6 +497,14 @@ public sealed partial class ConfirmProfilePromptWindow : Window
             !XInputCoordinator.IsTriggerControllerConnected(_xInputService, _request.TriggerControllerDeviceId, _request.ControllerSlot))
         {
             Finish(selectedProfile: null, playCancelSound: true);
+            return;
+        }
+
+        // Another rule or the user already changed the profile: the countdown no longer makes sense
+        if (_autoConfirmOnTimeout &&
+            !string.Equals(App.Controller.ProfileApplier.ActiveProfileId, _initialActiveProfileId, StringComparison.OrdinalIgnoreCase))
+        {
+            Finish(selectedProfile: null, playCancelSound: false);
             return;
         }
 

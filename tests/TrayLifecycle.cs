@@ -37,6 +37,7 @@ public partial class App
             await WaitForAsync(() => _pad.Initialized, "initial controller scan");
             foreach (var button in new[] { XInputButtons.B, XInputButtons.None, XInputButtons.A })
             {
+                _pad.Number++; // The same controller back within seconds would be a dropout, with no new prompt
                 _pad.Connected = true;
                 await WaitForAsync(() => coordinator.IsPromptInFlight, $"open selector ({button})");
                 // Wait for the prompt to sample the released button before pressing it.
@@ -179,7 +180,7 @@ public partial class App
         var automatic = new ConfirmProfilePromptWindow(pad, Controller.SoundService, () => false, request with
         {
             GlyphStyle = ControllerGlyphStyle.PlayStation, CustomHeader = "PlayStation",
-            AutoConfirmOnTimeout = true, TriggerControllerDeviceId = "test", TimeoutSeconds = 5
+            AutoConfirmOnTimeout = true, TriggerControllerDeviceId = $"test-{pad.Number}", TimeoutSeconds = 5
         });
         automatic.ShowTopmost();
         await CaptureAsync(automatic, "controller-auto");
@@ -243,6 +244,7 @@ public partial class App
         public volatile bool Initialized;
         public volatile bool Connected;
         public volatile XInputButtons Button;
+        public volatile int Number;
         public int ButtonReads;
 
         public IReadOnlyList<int> GetConnectedSlots() => Connected ? [0] : [];
@@ -250,7 +252,7 @@ public partial class App
         {
             bool connected = Connected;
             Initialized = true;
-            return connected ? [new("test", "Xbox", 0, 0, 0, ControllerGlyphStyle.Xbox, true)] : [];
+            return connected ? [new($"test-{Number}", "Xbox", 0, 0, 0, ControllerGlyphStyle.Xbox, true)] : [];
         }
         public ControllerGlyphStyle GetControllerStyle(int slot) => ControllerGlyphStyle.Xbox;
         public XInputButtons GetPressedButtons(int slot) => Button;

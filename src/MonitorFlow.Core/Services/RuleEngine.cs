@@ -275,7 +275,7 @@ public sealed class RuleEngine
 
                         _logger.Log(ActivityLevel.Info, Lang.T("Motor de Reglas", "Rule engine"),
                             Lang.T($"Revirtiendo regla '{rule.Name}' → aplicando '{revertProfile.Name}'.", $"Reverting rule '{rule.Name}' → applying '{revertProfile.Name}'."));
-                        var revRes = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
+                        var revRes = await _profileApplier.RestoreAsync(revertProfile, isCapturedState: ReferenceEquals(revertProfile, snapshot.CapturedProfile), ct);
                         return revRes.Success;
                     }
                 }

@@ -62,7 +62,9 @@ public sealed class XInputService : IXInputService
         0x0DF2  // DualSense Edge (PS5)
     ];
 
-    private const int PlayStationSlotBase = 10;
+    /// <summary>Primer puerto de los controles PlayStation nativos (los de XInput son 0-3).</summary>
+    public const int PlayStationSlotBase = 10;
+    private const short StickThreshold = 20000; // About 60%: a deliberate push, not drift
     private bool _exSupported = true;
 
     public XInputService()
@@ -256,6 +258,8 @@ public sealed class XInputService : IXInputService
             if (TryReadXInput((uint)slot, out var state))
             {
                 buttons |= (XInputButtons)state.Gamepad.wButtons;
+                if (state.Gamepad.sThumbLX <= -StickThreshold) buttons |= XInputButtons.DPadLeft;
+                if (state.Gamepad.sThumbLX >= StickThreshold) buttons |= XInputButtons.DPadRight;
             }
 
             try

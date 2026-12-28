@@ -84,7 +84,7 @@ A **Profile** combines display topology, optional resolution/Hz/DPI/HDR override
 ### Controller Trigger (Xbox XInput & PlayStation DS4 / DualSense)
 Turn on your controller from the couch and switch to your TV profile without touching a mouse or keyboard:
 
-- **2-Second Hold-to-Confirm Overlay:** When a controller connects, FrameShift shows a subtle floating switcher. Press **`LB + RB + View`** to cycle profiles, **hold `A` / `✕` for 2 seconds** to confirm, or press **`B` / `○`** to cancel.
+- **2-Second Hold-to-Confirm Overlay:** When a controller connects, FrameShift shows a subtle floating switcher. Press **`←` / `→`** (D-Pad, or the left stick on Xbox controllers) or **`LB + RB + View`** to change profile, **hold `A` / `✕` for 2 seconds** to confirm, or press **`B` / `○`** to cancel.
 
 <p align="center">
   <img src="images/controller-prompt.png" alt="Xbox hold to confirm" width="415" />
@@ -92,12 +92,13 @@ Turn on your controller from the couch and switch to your TV profile without tou
   <img src="images/controller-auto.png" alt="PlayStation automatic switch" width="415" />
 </p>
 
-- **Automatic switching.** You have 5 seconds to cancel with `B` or `○`. Disconnecting the controller during the countdown also cancels the switch.
+- **Automatic switching.** You have 5 seconds to cancel with `B` or `○`. Disconnecting the controller during the countdown also cancels the switch. If the TV is still off, FrameShift waits for it for up to 2 minutes.
+- **Going back.** Turning the controller off takes you back to where you started, if you chose to restore. Hold Home to turn it off and go back at once; otherwise FrameShift waits 10 seconds in case it was a dropout.
 - **Per-Controller Individual Profiles (`+ Assign controller`):**
   - Assign different profiles to each controller (for example: Xbox controller → `Living Room` with **Automatic (no prompt)**; 8BitDo / PlayStation controller → `Gaming` with **Ask to confirm (2s)**).
   - Choose custom power-off behavior per controller: *Do nothing*, *Restore previous profile*, or *Switch to a specific profile*.
 - **Real-World Gaming Protections:**
-  - **Mid-game battery-death guard:** Keeps your active display profile if your controller disconnects while a fullscreen game or console view is running.
+  - **Mid-game battery-death guard:** Keeps your active display profile if your controller disconnects while a fullscreen game or console view is running, and goes back about 10 seconds after you close them.
   - **Multi-controller conflict lock:** If Controller 1 already activated a profile and is still connected, connecting Controller 2 will not hijack the screen.
   - **Xbox Home power-off filter:** Holding the Xbox Guide button to turn off the controller will not falsely re-trigger the connect overlay.
 

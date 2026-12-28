@@ -7,6 +7,9 @@ namespace MonitorFlow.Core.Services;
 public interface IGameDetectionService
 {
     bool IsGameInForeground();
+
+    /// <summary>También es true si el último juego detectado sigue abierto detrás de otra ventana o minimizado.</summary>
+    bool IsGameOpen() => IsGameInForeground();
 }
 
 /// <summary>
@@ -49,6 +52,10 @@ public sealed class GameDetectionService : IGameDetectionService
         "steamwebhelper",
         "playnite.desktopapp",
         "playnite.fullscreenapp",
+        "XboxPcApp",
+        "XboxPcAppFT",
+        "XboxApp",
+        "GameBar",
         "discord",
         "spotify",
         "code",
@@ -69,6 +76,9 @@ public sealed class GameDetectionService : IGameDetectionService
         "Shell_SecondaryTrayWnd",
         "NotifyIconOverflowWindow"
     };
+
+    private sealed record GameWindow(IntPtr Handle, uint ProcessId);
+    private volatile GameWindow? _lastGame;
 
     /// <summary>
     /// Evalúa si el estado de notificación de Windows corresponde a un juego D3D exclusivo real.
@@ -94,59 +104,65 @@ public sealed class GameDetectionService : IGameDetectionService
     {
         try
         {
-            IntPtr fg = GetForegroundWindow();
-            if (fg == IntPtr.Zero) return false;
-
-            var classSb = new StringBuilder(128);
-            GetClassNameW(fg, classSb, classSb.Capacity);
-            if (ShellWindowClasses.Contains(classSb.ToString()))
-            {
-                return false;
-            }
-
-            GetWindowThreadProcessId(fg, out uint pid);
-            if (pid == 0) return false;
-
-            string? procName = TryGetProcessName((int)pid);
-            if (string.IsNullOrWhiteSpace(procName) || NonGameProcesses.Contains(procName))
-            {
-                return false;
-            }
-
-            // 1. Official Windows notification state API (strictly exclusive D3D fullscreen, never QUNS_BUSY)
-            if (SHQueryUserNotificationState(out var state) == 0 &&
-                IsExclusiveFullscreenNotificationState((int)state, procName))
-            {
-                return true;
-            }
-
-            // 2. Borderless fullscreen game check (modern DX12/Vulkan games commonly use borderless fullscreen)
-            if (!GetWindowRect(fg, out var winRect)) return false;
-
-            IntPtr hMon = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-            var monInfo = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-            if (!GetMonitorInfoW(hMon, ref monInfo)) return false;
-
-            bool coversFullMonitor =
-                winRect.Left <= monInfo.rcMonitor.Left + 2 &&
-                winRect.Top <= monInfo.rcMonitor.Top + 2 &&
-                winRect.Right >= monInfo.rcMonitor.Right - 2 &&
-                winRect.Bottom >= monInfo.rcMonitor.Bottom - 2;
-
-            if (!coversFullMonitor)
-            {
-                return false;
-            }
-
-            // Borderless window covering full monitor (no standard caption bar) -> treat as fullscreen game
-            long style = GetWindowLongPtrW(fg, GWL_STYLE).ToInt64();
-            bool hasCaption = (style & WS_CAPTION) == WS_CAPTION;
-            return !hasCaption;
+            var game = FindForegroundGame();
+            if (game is not null) _lastGame = game;
+            return game is not null;
         }
         catch
         {
             return false;
         }
+    }
+
+    public bool IsGameOpen()
+    {
+        if (IsGameInForeground()) return true;
+        if (_lastGame is not { } game) return false;
+
+        GetWindowThreadProcessId(game.Handle, out uint pid);
+        bool open = pid == game.ProcessId &&
+            (IsIconic(game.Handle) || (IsWindowVisible(game.Handle) && IsBorderlessFullscreen(game.Handle)));
+        if (!open) _lastGame = null;
+        return open;
+    }
+
+    private static GameWindow? FindForegroundGame()
+    {
+        IntPtr fg = GetForegroundWindow();
+        if (fg == IntPtr.Zero) return null;
+
+        var classSb = new StringBuilder(128);
+        GetClassNameW(fg, classSb, classSb.Capacity);
+        if (ShellWindowClasses.Contains(classSb.ToString())) return null;
+
+        GetWindowThreadProcessId(fg, out uint pid);
+        if (pid == 0) return null;
+
+        string? procName = TryGetProcessName((int)pid);
+        if (string.IsNullOrWhiteSpace(procName) || NonGameProcesses.Contains(procName)) return null;
+
+        // 1. Official Windows notification state API (strictly exclusive D3D fullscreen, never QUNS_BUSY)
+        // 2. Borderless fullscreen (modern DX12/Vulkan games commonly use it)
+        bool isGame = (SHQueryUserNotificationState(out var state) == 0 &&
+                       IsExclusiveFullscreenNotificationState((int)state, procName)) ||
+                      IsBorderlessFullscreen(fg);
+        return isGame ? new GameWindow(fg, pid) : null;
+    }
+
+    /// <summary>Window covering its full monitor with no standard caption bar.</summary>
+    private static bool IsBorderlessFullscreen(IntPtr hwnd)
+    {
+        if (!GetWindowRect(hwnd, out var rect)) return false;
+
+        var monitor = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
+        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), ref monitor)) return false;
+
+        bool coversFullMonitor =
+            rect.Left <= monitor.rcMonitor.Left + 2 &&
+            rect.Top <= monitor.rcMonitor.Top + 2 &&
+            rect.Right >= monitor.rcMonitor.Right - 2 &&
+            rect.Bottom >= monitor.rcMonitor.Bottom - 2;
+        return coversFullMonitor && (GetWindowLongPtrW(hwnd, GWL_STYLE).ToInt64() & WS_CAPTION) != WS_CAPTION;
     }
 
     private static string? TryGetProcessName(int pid)
@@ -210,6 +226,14 @@ public sealed class GameDetectionService : IGameDetectionService
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetMonitorInfoW(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsIconic(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetWindowLongPtrW(IntPtr hWnd, int nIndex);

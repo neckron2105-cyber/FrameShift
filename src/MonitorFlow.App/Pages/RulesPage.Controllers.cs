@@ -102,7 +102,7 @@ public sealed partial class RulesPage
         {
             bool isConnectedNow = liveControllers.Any(c =>
                 string.Equals(c.DeviceId, item.ControllerId, StringComparison.OrdinalIgnoreCase) ||
-                (!c.IsUniqueHardwareId && item.VendorId != 0 && c.VendorId == item.VendorId && c.ProductId == item.ProductId));
+                XInputCoordinator.FindAssignmentForController(assignments, c, liveControllers) == item);
 
             var profile = App.Controller.Config.Profiles.FirstOrDefault(p => p.Id == item.TargetProfileId);
 

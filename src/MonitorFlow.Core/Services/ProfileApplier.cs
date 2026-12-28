@@ -61,6 +61,12 @@ public sealed class ProfileApplier
     private readonly IWindowLayoutService? _windowLayoutService;
     private readonly SemaphoreSlim _applyLock = new(1, 1);
 
+    private const int DisplayApplyAttempts = 3;
+    private const int MaxPendingAudioAttempts = 3;
+    private static readonly TimeSpan PendingAudioWait = TimeSpan.FromMinutes(5);
+    private DateTimeOffset _pendingAudioSinceUtc;
+    private int _pendingAudioAttempts;
+
     public int PostDisplaySettleDelayMs { get; set; } = 450;
     public bool ProtectWindowsDisplaySettings { get; set; }
     public bool RememberWindowPositions { get; set; } = true;
@@ -103,6 +109,20 @@ public sealed class ProfileApplier
         PendingAudioProfileName = null;
     }
 
+    /// <summary>
+    /// True cuando la salida pendiente ya apareció en Windows y se puede elegir sin que el usuario haga nada
+    /// (muchas TV y receptores tardan más en dar audio que imagen).
+    /// </summary>
+    public bool IsPendingAudioReady() =>
+        HasPendingAudio &&
+        !IsApplying &&
+        _pendingAudioAttempts < MaxPendingAudioAttempts &&
+        DateTimeOffset.UtcNow - _pendingAudioSinceUtc <= PendingAudioWait &&
+        string.Equals(PendingAudioProfileId, ActiveProfileId, StringComparison.OrdinalIgnoreCase) &&
+        _audioService.GetPlaybackDevices().Any(d =>
+            string.Equals(d.Id, PendingAudioDeviceId, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(d.Name, PendingAudioDeviceName, StringComparison.OrdinalIgnoreCase));
+
     public ProfileApplier(
         IDisplayService displayService,
         IHdrService hdrService,
@@ -126,6 +146,17 @@ public sealed class ProfileApplier
         bool wasAutomatic = false,
         CancellationToken ct = default)
         => ApplyProfileInternalAsync(profile, wasAutomatic, deferAppActions: false, recordAsPrevious: true, ct);
+
+    /// <summary>
+    /// Vuelve automáticamente a un perfil guardado o a un estado capturado. Un estado capturado no es un perfil
+    /// guardado, así que al volver a él no queda ningún perfil activo.
+    /// </summary>
+    public async Task<OperationResult> RestoreAsync(DisplayProfile profile, bool isCapturedState, CancellationToken ct = default)
+    {
+        var result = await ApplyProfileAsync(profile, wasAutomatic: true, ct);
+        if (result.Success && isCapturedState) SetActiveProfileId(null);
+        return result;
+    }
 
     /// <summary>
     /// Aplica pantallas y audio de prueba posponiendo la apertura/cierre de aplicaciones
@@ -336,6 +367,7 @@ public sealed class ProfileApplier
             return okRes;
         }
 
+        _pendingAudioAttempts++;
         string warnMsg = Lang.T($"Audio HDMI aún pendiente: '{displayLabel}' todavía no aparece en Windows.", $"HDMI audio still pending: '{displayLabel}' is not showing up in Windows yet.");
         _logger.Log(ActivityLevel.Warning, "Audio", warnMsg);
         var failRes = new OperationResult(false, warnMsg);
@@ -439,6 +471,13 @@ public sealed class ProfileApplier
                 }
 
                 var displayRes = _displayService.ApplyDisplayConfiguration(effectiveMonitors);
+                for (int attempt = 1; !displayRes.Success && attempt < DisplayApplyAttempts; attempt++)
+                {
+                    // Windows rejects changes for a moment while a display wakes up or a previous change settles
+                    _logger.Log(ActivityLevel.Info, Lang.T("Pantallas", "Displays"), Lang.T($"{displayRes.Message} Reintentando...", $"{displayRes.Message} Retrying..."));
+                    await Task.Delay(PostDisplaySettleDelayMs * 2, ct);
+                    displayRes = _displayService.ApplyDisplayConfiguration(effectiveMonitors);
+                }
                 if (!displayRes.Success)
                 {
                     _logger.Log(ActivityLevel.Error, Lang.T("Pantallas", "Displays"), displayRes.Message);
@@ -550,6 +589,8 @@ public sealed class ProfileApplier
                     PendingAudioDeviceName = pendingAudioLabel;
                     PendingAudioProfileId = profile.Id;
                     PendingAudioProfileName = profile.Name;
+                    _pendingAudioSinceUtc = DateTimeOffset.UtcNow;
+                    _pendingAudioAttempts = 0;
                     partialFailures.Add(Lang.T($"Audio pendiente ({pendingAudioLabel})", $"Audio pending ({pendingAudioLabel})"));
                 }
                 else

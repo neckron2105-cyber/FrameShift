@@ -138,7 +138,7 @@ public sealed class ProfileApplier
         string? priorId = ActiveProfileId;
         var priorAudio = _audioService.GetDefaultPlaybackDevice();
         var priorSnapshot = _displayService.CaptureCurrentProfile(
-            !string.IsNullOrWhiteSpace(ActiveProfileName) ? ActiveProfileName : "Estado previo",
+            !string.IsNullOrWhiteSpace(ActiveProfileName) ? ActiveProfileName : Lang.T("Estado previo", "Previous state"),
             priorAudio?.Id,
             priorAudio?.Name,
             includeModeAndHdrOverrides: true);
@@ -174,21 +174,21 @@ public sealed class ProfileApplier
         if (enabledCloses.Count > 0)
         {
             var closeRes = await _appActionService.ExecuteCloseActionsAsync(enabledCloses, ct);
-            _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", closeRes.Message);
-            if (!closeRes.Success) failures.Add("Cierre de apps");
+            _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, Lang.T("Aplicaciones", "Apps"), closeRes.Message);
+            if (!closeRes.Success) failures.Add(Lang.T("Cierre de apps", "Closing apps"));
         }
 
         var enabledLaunches = session.TargetProfile.AppsToLaunch.Where(a => a.Enabled).ToList();
         if (enabledLaunches.Count > 0)
         {
             var launchRes = await _appActionService.ExecuteLaunchActionsAsync(enabledLaunches, ct);
-            _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", launchRes.Message);
-            if (!launchRes.Success) failures.Add("Apertura de apps");
+            _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, Lang.T("Aplicaciones", "Apps"), launchRes.Message);
+            if (!launchRes.Success) failures.Add(Lang.T("Apertura de apps", "Opening apps"));
         }
 
         return failures.Count == 0
-            ? new OperationResult(true, $"Perfil '{session.TargetProfile.Name}' confirmado.")
-            : new OperationResult(true, $"Perfil '{session.TargetProfile.Name}' confirmado con avisos ({string.Join(", ", failures)}).");
+            ? new OperationResult(true, Lang.T($"Perfil '{session.TargetProfile.Name}' confirmado.", $"Profile '{session.TargetProfile.Name}' confirmed."))
+            : new OperationResult(true, Lang.T($"Perfil '{session.TargetProfile.Name}' confirmado con avisos ({string.Join(", ", failures)}).", $"Profile '{session.TargetProfile.Name}' confirmed with warnings ({string.Join(", ", failures)})."));
     }
 
     public async Task<OperationResult> RevertProfilePreviewAsync(
@@ -261,7 +261,7 @@ public sealed class ProfileApplier
     {
         if (!CanRevertToPrevious)
         {
-            return new OperationResult(false, "No hay un perfil anterior registrado para restaurar.");
+            return new OperationResult(false, Lang.T("No hay un perfil anterior registrado para restaurar.", "There is no previous profile to restore."));
         }
 
         string? priorId = PreviousProfileId;
@@ -283,7 +283,7 @@ public sealed class ProfileApplier
 
         if (target is null)
         {
-            return new OperationResult(false, "El perfil anterior ya no está disponible.");
+            return new OperationResult(false, Lang.T("El perfil anterior ya no está disponible.", "The previous profile is no longer available."));
         }
 
         var res = await ApplyProfileInternalAsync(target, wasAutomatic: false, deferAppActions: false, recordAsPrevious: true, ct);
@@ -310,7 +310,7 @@ public sealed class ProfileApplier
     {
         if (!HasPendingAudio)
         {
-            return new OperationResult(true, "No hay ninguna salida de audio pendiente.");
+            return new OperationResult(true, Lang.T("No hay ninguna salida de audio pendiente.", "There is no pending audio output."));
         }
 
         string primaryTarget = !string.IsNullOrWhiteSpace(PendingAudioDeviceId)
@@ -329,14 +329,14 @@ public sealed class ProfileApplier
         if (audioRes.Success)
         {
             ClearPendingAudio();
-            string okMsg = $"Audio cambiado correctamente a '{displayLabel}'.";
+            string okMsg = Lang.T($"Audio cambiado correctamente a '{displayLabel}'.", $"Audio changed to '{displayLabel}'.");
             _logger.Log(ActivityLevel.Success, "Audio", okMsg);
             var okRes = new OperationResult(true, okMsg);
             PendingAudioRetried?.Invoke(this, okRes);
             return okRes;
         }
 
-        string warnMsg = $"Audio HDMI aún pendiente: '{displayLabel}' todavía no aparece en Windows.";
+        string warnMsg = Lang.T($"Audio HDMI aún pendiente: '{displayLabel}' todavía no aparece en Windows.", $"HDMI audio still pending: '{displayLabel}' is not showing up in Windows yet.");
         _logger.Log(ActivityLevel.Warning, "Audio", warnMsg);
         var failRes = new OperationResult(false, warnMsg);
         PendingAudioRetried?.Invoke(this, failRes);
@@ -354,11 +354,11 @@ public sealed class ProfileApplier
         IsApplying = true;
         try
         {
-            string sourceTag = wasAutomatic ? "Regla automática" : "Manual";
+            string sourceTag = wasAutomatic ? Lang.T("Regla automática", "Automatic rule") : "Manual";
             var validation = ProfileValidator.ValidateProfile(profile);
             if (!validation.Success)
             {
-                _logger.Log(ActivityLevel.Error, "Validación", validation.Message);
+                _logger.Log(ActivityLevel.Error, Lang.T("Validación", "Validation"), validation.Message);
                 var failArgs = new ProfileAppliedEventArgs(profile, false, validation.Message, wasAutomatic, displaySucceeded: false);
                 LastApplyStatus = failArgs;
                 ProfileApplied?.Invoke(this, failArgs);
@@ -373,13 +373,13 @@ public sealed class ProfileApplier
             {
                 var priorAudio = _audioService.GetDefaultPlaybackDevice();
                 departingSnapshot = _displayService.CaptureCurrentProfile(
-                    !string.IsNullOrWhiteSpace(departingProfileName) ? departingProfileName : "Estado previo",
+                    !string.IsNullOrWhiteSpace(departingProfileName) ? departingProfileName : Lang.T("Estado previo", "Previous state"),
                     priorAudio?.Id,
                     priorAudio?.Name,
                     includeModeAndHdrOverrides: false);
             }
 
-            _logger.Log(ActivityLevel.Info, "Perfiles", $"Aplicando perfil '{profile.Name}' ({sourceTag})...");
+            _logger.Log(ActivityLevel.Info, Lang.T("Perfiles", "Profiles"), Lang.T($"Aplicando perfil '{profile.Name}' ({sourceTag})...", $"Applying profile '{profile.Name}' ({sourceTag})..."));
 
             var notes = new List<string>();
 
@@ -420,10 +420,10 @@ public sealed class ProfileApplier
                 if (missingEntries.Count > 0 && !ProfileValidator.HasAvailableEnabledMonitor(profile, preApplyMonitors))
                 {
                     string missingText = missingMonitorNames.Count == 1
-                        ? $"No se pudo aplicar '{profile.Name}': la pantalla '{missingMonitorNames[0]}' no está disponible (apagada o desconectada)."
-                        : $"No se pudo aplicar '{profile.Name}': las pantallas {string.Join(", ", missingMonitorNames)} no están disponibles (apagadas o desconectadas).";
+                        ? Lang.T($"No se pudo aplicar '{profile.Name}': la pantalla '{missingMonitorNames[0]}' no está disponible (apagada o desconectada).", $"Could not apply '{profile.Name}': display '{missingMonitorNames[0]}' is not available (off or disconnected).")
+                        : Lang.T($"No se pudo aplicar '{profile.Name}': las pantallas {string.Join(", ", missingMonitorNames)} no están disponibles (apagadas o desconectadas).", $"Could not apply '{profile.Name}': displays {string.Join(", ", missingMonitorNames)} are not available (off or disconnected).");
 
-                    _logger.Log(ActivityLevel.Warning, "Pantallas", missingText);
+                    _logger.Log(ActivityLevel.Warning, Lang.T("Pantallas", "Displays"), missingText);
                     ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs(profile, false, missingText, wasAutomatic, hasWarning: true, missingMonitorNames));
                     return new OperationResult(false, missingText);
                 }
@@ -441,13 +441,13 @@ public sealed class ProfileApplier
                 var displayRes = _displayService.ApplyDisplayConfiguration(effectiveMonitors);
                 if (!displayRes.Success)
                 {
-                    _logger.Log(ActivityLevel.Error, "Pantallas", displayRes.Message);
+                    _logger.Log(ActivityLevel.Error, Lang.T("Pantallas", "Displays"), displayRes.Message);
                     ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs(profile, false, displayRes.Message, wasAutomatic));
                     return displayRes;
                 }
 
                 notes.Add(displayRes.Message);
-                _logger.Log(ActivityLevel.Success, "Pantallas", displayRes.Message);
+                _logger.Log(ActivityLevel.Success, Lang.T("Pantallas", "Displays"), displayRes.Message);
 
                 bool needsSettle = hasPostDisplayOverrides ||
                     (RememberWindowPositions && _windowLayoutService?.HasSavedLayout(profile.Id) == true);
@@ -477,7 +477,7 @@ public sealed class ProfileApplier
                         entry.DpiScalePercent.Value != live.DpiScalePercent)
                     {
                         var dpiRes = _displayService.SetDpiScale(live, entry.DpiScalePercent.Value);
-                        _logger.Log(dpiRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Escala DPI", dpiRes.Message);
+                        _logger.Log(dpiRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, Lang.T("Escala DPI", "DPI scaling"), dpiRes.Message);
                         if (!dpiRes.Success) partialFailures.Add($"DPI ({live.FriendlyName})");
                     }
 
@@ -497,8 +497,8 @@ public sealed class ProfileApplier
                         !string.Equals(live.CurrentHdrColorProfile, entry.HdrColorProfileName, StringComparison.OrdinalIgnoreCase))
                     {
                         var colorRes = _colorProfileService.SetDefaultHdrProfile(live, entry.HdrColorProfileName);
-                        _logger.Log(colorRes.Success ? ActivityLevel.Success : ActivityLevel.Warning, "Perfil HDR", colorRes.Message);
-                        if (!colorRes.Success) partialFailures.Add($"Perfil ICC ({live.FriendlyName})");
+                        _logger.Log(colorRes.Success ? ActivityLevel.Success : ActivityLevel.Warning, Lang.T("Perfil HDR", "HDR profile"), colorRes.Message);
+                        if (!colorRes.Success) partialFailures.Add(Lang.T($"Perfil ICC ({live.FriendlyName})", $"ICC profile ({live.FriendlyName})"));
                     }
                 }
             }
@@ -514,8 +514,8 @@ public sealed class ProfileApplier
                 int restored = _windowLayoutService.RestoreLayout(profile.Id);
                 if (restored > 0)
                 {
-                    _logger.Log(ActivityLevel.Info, "Ventanas",
-                        $"Se restauró la posición de {restored} ventana(s) para '{profile.Name}'.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Ventanas", "Windows"),
+                        Lang.T($"Se restauró la posición de {restored} ventana(s) para '{profile.Name}'.", $"Restored the position of {restored} window(s) for '{profile.Name}'."));
                 }
             }
 
@@ -550,7 +550,7 @@ public sealed class ProfileApplier
                     PendingAudioDeviceName = pendingAudioLabel;
                     PendingAudioProfileId = profile.Id;
                     PendingAudioProfileName = profile.Name;
-                    partialFailures.Add($"Audio pendiente ({pendingAudioLabel})");
+                    partialFailures.Add(Lang.T($"Audio pendiente ({pendingAudioLabel})", $"Audio pending ({pendingAudioLabel})"));
                 }
                 else
                 {
@@ -567,8 +567,8 @@ public sealed class ProfileApplier
             if (!deferAppActions && enabledCloseActions.Count > 0)
             {
                 var closeRes = await _appActionService.ExecuteCloseActionsAsync(enabledCloseActions, ct);
-                _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", closeRes.Message);
-                if (!closeRes.Success) partialFailures.Add("Cierre de apps");
+                _logger.Log(closeRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, Lang.T("Aplicaciones", "Apps"), closeRes.Message);
+                if (!closeRes.Success) partialFailures.Add(Lang.T("Cierre de apps", "Closing apps"));
             }
 
             // 5. Launch configured apps (deferred in 15s test/preview mode until confirmed)
@@ -576,8 +576,8 @@ public sealed class ProfileApplier
             if (!deferAppActions && enabledLaunchActions.Count > 0)
             {
                 var launchRes = await _appActionService.ExecuteLaunchActionsAsync(enabledLaunchActions, ct);
-                _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, "Aplicaciones", launchRes.Message);
-                if (!launchRes.Success) partialFailures.Add("Apertura de apps");
+                _logger.Log(launchRes.Success ? ActivityLevel.Info : ActivityLevel.Warning, Lang.T("Aplicaciones", "Apps"), launchRes.Message);
+                if (!launchRes.Success) partialFailures.Add(Lang.T("Apertura de apps", "Opening apps"));
             }
 
             if (recordAsPrevious && departingSnapshot is not null)
@@ -597,11 +597,11 @@ public sealed class ProfileApplier
             var warningSegments = new List<string>();
             if (missingMonitorNames.Count == 1)
             {
-                warningSegments.Add($"'{missingMonitorNames[0]}' no está disponible (apagada o desconectada)");
+                warningSegments.Add(Lang.T($"'{missingMonitorNames[0]}' no está disponible (apagada o desconectada)", $"'{missingMonitorNames[0]}' is not available (off or disconnected)"));
             }
             else if (missingMonitorNames.Count > 1)
             {
-                warningSegments.Add($"{string.Join(", ", missingMonitorNames)} no están disponibles (apagadas o desconectadas)");
+                warningSegments.Add(Lang.T($"{string.Join(", ", missingMonitorNames)} no están disponibles (apagadas o desconectadas)", $"{string.Join(", ", missingMonitorNames)} are not available (off or disconnected)"));
             }
             if (partialFailures.Count > 0)
             {
@@ -609,12 +609,12 @@ public sealed class ProfileApplier
             }
 
             string summary = (audioRequested && !audioSucceeded && missingMonitorNames.Count == 0 && partialFailures.Count == 1)
-                ? $"Imagen activa en '{profile.Name}'. Audio HDMI pendiente ('{pendingAudioLabel}')."
+                ? Lang.T($"Imagen activa en '{profile.Name}'. Audio HDMI pendiente ('{pendingAudioLabel}').", $"Video active on '{profile.Name}'. HDMI audio pending ('{pendingAudioLabel}').")
                 : partialWarning
-                    ? $"Perfil '{profile.Name}' aplicado parcialmente: {string.Join("; ", warningSegments)}."
-                    : $"Perfil '{profile.Name}' aplicado correctamente.";
+                    ? Lang.T($"Perfil '{profile.Name}' aplicado parcialmente: {string.Join("; ", warningSegments)}.", $"Profile '{profile.Name}' partially applied: {string.Join("; ", warningSegments)}.")
+                    : Lang.T($"Perfil '{profile.Name}' aplicado correctamente.", $"Profile '{profile.Name}' applied.");
 
-            _logger.Log(partialWarning ? ActivityLevel.Warning : ActivityLevel.Success, "Perfiles", summary);
+            _logger.Log(partialWarning ? ActivityLevel.Warning : ActivityLevel.Success, Lang.T("Perfiles", "Profiles"), summary);
             var appliedArgs = new ProfileAppliedEventArgs(
                 profile,
                 true,
@@ -635,12 +635,12 @@ public sealed class ProfileApplier
         }
         catch (OperationCanceledException)
         {
-            return new OperationResult(false, "Aplicación de perfil cancelada.");
+            return new OperationResult(false, Lang.T("Aplicación de perfil cancelada.", "Applying the profile was cancelled."));
         }
         catch (Exception ex)
         {
-            string err = $"Error inesperado al aplicar perfil '{profile.Name}': {ex.Message}";
-            _logger.Log(ActivityLevel.Error, "Perfiles", err);
+            string err = Lang.T($"Error inesperado al aplicar perfil '{profile.Name}': {ex.Message}", $"Unexpected error applying profile '{profile.Name}': {ex.Message}");
+            _logger.Log(ActivityLevel.Error, Lang.T("Perfiles", "Profiles"), err);
             ProfileApplied?.Invoke(this, new ProfileAppliedEventArgs(profile, false, err, wasAutomatic));
             return new OperationResult(false, err);
         }
@@ -665,7 +665,7 @@ public sealed class ProfileApplier
     {
         if (!restoreDisplays && !restoreAudio)
         {
-            return new OperationResult(true, "El perfil activo ya coincide con el estado actual.");
+            return new OperationResult(true, Lang.T("El perfil activo ya coincide con el estado actual.", "The active profile already matches the current state."));
         }
 
         await _applyLock.WaitAsync(ct);
@@ -675,7 +675,7 @@ public sealed class ProfileApplier
             var validation = ProfileValidator.ValidateProfile(profile);
             if (!validation.Success)
             {
-                _logger.Log(ActivityLevel.Warning, "Protección de Perfil", validation.Message);
+                _logger.Log(ActivityLevel.Warning, Lang.T("Protección de Perfil", "Profile protection"), validation.Message);
                 return validation;
             }
 
@@ -698,7 +698,7 @@ public sealed class ProfileApplier
                 var displayRes = _displayService.ApplyDisplayConfiguration(topologyEntries);
                 if (!displayRes.Success)
                 {
-                    _logger.Log(ActivityLevel.Warning, "Protección de Perfil", displayRes.Message);
+                    _logger.Log(ActivityLevel.Warning, Lang.T("Protección de Perfil", "Profile protection"), displayRes.Message);
                     return displayRes;
                 }
             }
@@ -723,7 +723,7 @@ public sealed class ProfileApplier
                     if (!audioRes.Success)
                     {
                         audioRestoreFailed = true;
-                        _logger.Log(ActivityLevel.Warning, "Protección de Perfil", audioRes.Message);
+                        _logger.Log(ActivityLevel.Warning, Lang.T("Protección de Perfil", "Profile protection"), audioRes.Message);
                     }
                 }
             }
@@ -731,27 +731,27 @@ public sealed class ProfileApplier
             LastAppliedUtc = DateTimeOffset.UtcNow;
             if (audioRestoreFailed && !restoreDisplays)
             {
-                return new OperationResult(false, $"No se pudo restaurar el audio del perfil activo '{profile.Name}'.");
+                return new OperationResult(false, Lang.T($"No se pudo restaurar el audio del perfil activo '{profile.Name}'.", $"Could not restore the audio of the active profile '{profile.Name}'."));
             }
 
             string detail = restoreDisplays && restoreAudio && !audioRestoreFailed
-                ? "pantallas y audio"
-                : restoreDisplays ? "pantallas" : "audio";
+                ? Lang.T("pantallas y audio", "displays and audio")
+                : restoreDisplays ? Lang.T("pantallas", "displays") : "audio";
             string msg = audioRestoreFailed
-                ? $"Perfil activo '{profile.Name}' protegido parcialmente (pantallas restauradas, pero falló la restauración de audio)."
-                : $"Perfil activo '{profile.Name}' protegido tras evento de conexión/desconexión ({detail} restaurado).";
-            _logger.Log(audioRestoreFailed ? ActivityLevel.Warning : ActivityLevel.Info, "Protección de Perfil", msg);
+                ? Lang.T($"Perfil activo '{profile.Name}' protegido parcialmente (pantallas restauradas, pero falló la restauración de audio).", $"Active profile '{profile.Name}' partially protected (displays restored, but restoring audio failed).")
+                : Lang.T($"Perfil activo '{profile.Name}' protegido tras evento de conexión/desconexión ({detail} restaurado).", $"Active profile '{profile.Name}' protected after a connect/disconnect event ({detail} restored).");
+            _logger.Log(audioRestoreFailed ? ActivityLevel.Warning : ActivityLevel.Info, Lang.T("Protección de Perfil", "Profile protection"), msg);
             ActiveProfilePreserved?.Invoke(this, profile);
             return new OperationResult(true, msg);
         }
         catch (OperationCanceledException)
         {
-            return new OperationResult(false, "Restauración de perfil cancelada.");
+            return new OperationResult(false, Lang.T("Restauración de perfil cancelada.", "Restoring the profile was cancelled."));
         }
         catch (Exception ex)
         {
-            string err = $"No se pudo proteger el perfil activo '{profile.Name}': {ex.Message}";
-            _logger.Log(ActivityLevel.Warning, "Protección de Perfil", err);
+            string err = Lang.T($"No se pudo proteger el perfil activo '{profile.Name}': {ex.Message}", $"Could not protect the active profile '{profile.Name}': {ex.Message}");
+            _logger.Log(ActivityLevel.Warning, Lang.T("Protección de Perfil", "Profile protection"), err);
             return new OperationResult(false, err);
         }
         finally

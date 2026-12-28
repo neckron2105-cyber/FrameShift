@@ -7,7 +7,7 @@ namespace MonitorFlow.Core.Models;
 public sealed class ProcessTriggerRule
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "Regla por aplicación";
+    public string Name { get; set; } = Lang.T("Regla por aplicación", "App rule");
     public bool IsEnabled { get; set; } = true;
     public int Priority { get; set; } = 10;
 

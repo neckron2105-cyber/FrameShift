@@ -21,7 +21,7 @@ public enum HdrAction
 public sealed class DisplayProfile
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "Nuevo Perfil";
+    public string Name { get; set; } = Lang.T("Nuevo Perfil", "New profile");
     public string Description { get; set; } = string.Empty;
     public string IconGlyph { get; set; } = "\uE7F4"; // TVMonitor
 

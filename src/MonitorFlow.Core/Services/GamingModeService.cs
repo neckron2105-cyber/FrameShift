@@ -20,7 +20,7 @@ public interface IGamingModeService
 
 /// <summary>
 /// Detecta de forma nativa cuándo está activo Steam Big Picture Mode (registro de Valve + ventana Big Picture)
-/// o Xbox App en vista consola/pantalla completa / Xbox Game Mode / Game Bar.
+/// o Xbox App en vista consola/pantalla completa / Xbox Game Mode.
 /// </summary>
 public sealed class GamingModeService : IGamingModeService
 {
@@ -31,9 +31,10 @@ public sealed class GamingModeService : IGamingModeService
     {
         "XboxPcApp",
         "XboxPcAppFT",
-        "XboxApp",
-        "GameBar"
+        "XboxApp"
     };
+
+    private volatile bool _xboxViewActive;
 
     public GamingModeService(IGameDetectionService? _ = null)
     {
@@ -133,33 +134,31 @@ public sealed class GamingModeService : IGamingModeService
             string? procName = TryGetProcessName((int)pid);
             if (string.IsNullOrWhiteSpace(procName)) return false;
 
-            // 1. Direct Xbox PC App / Xbox Full-Screen / GameBar in foreground
-            if (XboxConsoleProcesses.Contains(procName))
-            {
-                if (string.Equals(procName, "GameBar", StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
+            var title = new StringBuilder(128);
+            GetWindowTextW(fg, title, title.Capacity);
 
-                // Require fullscreen/console-scale Xbox app window (never trigger for normal windowed desktop Xbox App)
-                return IsWindowCoveringMostOfMonitor(fg);
-            }
-
-            // 2. UWP / ApplicationFrameHost hosting "Xbox" in fullscreen console view
-            if (string.Equals(procName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase))
-            {
-                var sb = new StringBuilder(128);
-                if (GetWindowTextW(fg, sb, sb.Capacity) > 0 &&
-                    sb.ToString().Equals("Xbox", StringComparison.OrdinalIgnoreCase) &&
-                    IsWindowCoveringMostOfMonitor(fg))
-                {
-                    return true;
-                }
-            }
+            _xboxViewActive = IsXboxConsoleView(procName, title.ToString(), () => IsWindowCoveringMostOfMonitor(fg), _xboxViewActive);
+            return _xboxViewActive;
         }
         catch { }
 
         return false;
+    }
+
+    /// <summary>
+    /// Decide si la ventana en primer plano es la vista consola de Xbox. Requiere que la app ocupe casi toda la pantalla,
+    /// para no activarse con la app de Xbox en una ventana normal.
+    /// Game Bar (Win+G) es un panel que se abre encima de lo que haya: conserva el estado anterior, sin entrar ni salir.
+    /// </summary>
+    public static bool IsXboxConsoleView(string processName, string windowTitle, Func<bool> coversMonitor, bool wasActive)
+    {
+        if (string.Equals(processName, "GameBar", StringComparison.OrdinalIgnoreCase)) return wasActive;
+
+        bool isXboxWindow = XboxConsoleProcesses.Contains(processName) ||
+            (string.Equals(processName, "ApplicationFrameHost", StringComparison.OrdinalIgnoreCase) &&
+             windowTitle.Equals("Xbox", StringComparison.OrdinalIgnoreCase));
+
+        return isXboxWindow && coversMonitor();
     }
 
     private static bool IsWindowCoveringMostOfMonitor(IntPtr hwnd)
@@ -326,12 +325,12 @@ public sealed class GamingModeCoordinator
                 if (detected != ActiveConsoleView.None)
                 {
                     string label = detected == ActiveConsoleView.SteamBigPicture ? "Steam Big Picture" : "Xbox Game Mode";
-                    _logger.Log(ActivityLevel.Info, "Modo Consola", $"{label} detectado.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Modo Consola", "Console mode"), Lang.T($"{label} detectado.", $"{label} detected."));
                 }
                 else if (previous != ActiveConsoleView.None)
                 {
                     string prevLabel = previous == ActiveConsoleView.SteamBigPicture ? "Steam Big Picture" : "Xbox Game Mode";
-                    _logger.Log(ActivityLevel.Info, "Modo Consola", $"{prevLabel} cerrado.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Modo Consola", "Console mode"), Lang.T($"{prevLabel} cerrado.", $"{prevLabel} closed."));
                 }
             }
 
@@ -365,10 +364,7 @@ public sealed class GamingModeCoordinator
             if (detected != ActiveConsoleView.None && previousAutomated == ActiveConsoleView.None)
             {
                 var target = config.Profiles.FirstOrDefault(p => p.Id == gm.TargetProfileId)
-                    ?? config.Profiles.FirstOrDefault(p =>
-                        p.Name.Contains("Juego", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("Game", StringComparison.OrdinalIgnoreCase) ||
-                        p.Name.Contains("Sala", StringComparison.OrdinalIgnoreCase));
+                    ?? ProfileSuggestions.FindConsoleProfile(config.Profiles);
 
                 if (target is null)
                 {
@@ -385,7 +381,7 @@ public sealed class GamingModeCoordinator
                 var currentAudio = _audioService.GetDefaultPlaybackDevice();
                 _previousProfileId = _profileApplier.ActiveProfileId;
                 _previousCapturedSnapshot = _displayService.CaptureCurrentProfile(
-                    "Estado previo (Modo Consola)",
+                    Lang.T("Estado previo (Modo Consola)", "Previous state (console mode)"),
                     currentAudio?.Id,
                     currentAudio?.Name,
                     includeModeAndHdrOverrides: false);

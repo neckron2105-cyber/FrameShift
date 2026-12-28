@@ -18,7 +18,7 @@ public static class ProfileValidator
     {
         if (entries.Count == 0)
         {
-            return new OperationResult(true, "Configuración válida.");
+            return new OperationResult(true, Lang.T("Configuración válida.", "Valid configuration."));
         }
 
         int enableCount = entries.Count(m => m.Action == MonitorAction.Enable);
@@ -31,15 +31,15 @@ public static class ProfileValidator
             {
                 return new OperationResult(
                     false,
-                    "No se pueden desactivar todos los monitores. Al menos una pantalla debe quedar en 'Activar'.");
+                    Lang.T("No se pueden desactivar todos los monitores. Al menos una pantalla debe quedar en 'Activar'.", "You can't turn off every monitor. At least one display must stay on 'Enable'."));
             }
 
             return new OperationResult(
                 false,
-                "Si desconectas monitores en un perfil, al menos una pantalla debe estar marcada como 'Activar' para evitar quedarte sin imagen.");
+                Lang.T("Si desconectas monitores en un perfil, al menos una pantalla debe estar marcada como 'Activar' para evitar quedarte sin imagen.", "If a profile disconnects monitors, at least one display must be set to 'Enable' so you don't lose the picture."));
         }
 
-        return new OperationResult(true, "Configuración de pantallas válida.");
+        return new OperationResult(true, Lang.T("Configuración de pantallas válida.", "Valid display configuration."));
     }
 
     public static OperationResult ValidateLiveDeactivation(
@@ -50,10 +50,10 @@ public static class ProfileValidator
         {
             return new OperationResult(
                 false,
-                "No puedes desactivar la única pantalla activa. Al menos un monitor debe permanecer encendido.");
+                Lang.T("No puedes desactivar la única pantalla activa. Al menos un monitor debe permanecer encendido.", "You can't turn off the only active display. At least one monitor must stay on."));
         }
 
-        return new OperationResult(true, "Operación permitida.");
+        return new OperationResult(true, Lang.T("Operación permitida.", "Operation allowed."));
     }
 
     /// <summary>

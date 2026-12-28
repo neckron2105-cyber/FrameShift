@@ -93,7 +93,7 @@ public static class UpdateCheckService
 
             if (string.IsNullOrWhiteSpace(tagName))
             {
-                return new UpdateCheckResult(false, false, normalizedCurrent, null, ReleasesUrl, "Respuesta sin tag_name.");
+                return new UpdateCheckResult(false, false, normalizedCurrent, null, ReleasesUrl, Lang.T("Respuesta sin tag_name.", "Response without tag_name."));
             }
 
             string releaseUrl = ReleasesUrl;

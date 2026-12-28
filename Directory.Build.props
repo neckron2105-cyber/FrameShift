@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <!-- The only place with the version. The release workflow replaces it with the one in the tag -->
+    <Version>1.0.5</Version>
     <!-- .NET 10 Microsoft.SourceLink.GitHub currently rejects 64-character SHA-256 Git commit hashes -->
     <EnableSourceLink>false</EnableSourceLink>
     <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>

@@ -12,8 +12,15 @@ public sealed class RuleEngineTests
         public List<IReadOnlyList<MonitorProfileEntry>> AppliedConfigurations { get; } = [];
         public List<(string MonitorId, int Scale)> AppliedDpiScales { get; } = [];
         public bool FailNextApply { get; set; }
+        public bool FailQueries { get; set; }
 
-        public IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true) => Monitors.ToList();
+        public IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true) => FailQueries ? [] : Monitors.ToList();
+
+        public bool TryGetMonitors(bool includeModes, out IReadOnlyList<MonitorInfo> monitors)
+        {
+            monitors = GetMonitors(includeModes);
+            return !FailQueries;
+        }
 
         public OperationResult ApplyDisplayConfiguration(IReadOnlyList<MonitorProfileEntry> entries)
         {
@@ -270,6 +277,92 @@ public sealed class RuleEngineTests
         Assert.True(display.Monitors.First(m => m.MonitorId == "WORK-1").IsPrimary);
         Assert.True(display.Monitors.First(m => m.MonitorId == "WORK-2").IsActive);
         Assert.Equal("AUDIO-WORK", audio.CurrentDefaultId);
+    }
+
+    private static MonitorInfo LivingRoomTv() => new()
+    {
+        MonitorId = "TV-SALA",
+        FriendlyName = "LG OLED Sala",
+        EdidManufactureId = 0x1E6D,
+        EdidProductCodeId = 0x7700,
+        IsAvailable = true
+    };
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // The query was already failing when the engine started
+    public async Task FailedDisplayQuery_IsNotTreatedAsUnpluggedMonitors(bool failsAtStartup)
+    {
+        var (display, _, _, _, applier, engine, config) = CreateLivingRoomScenario();
+        var now = DateTimeOffset.UtcNow;
+        engine.UtcNowProvider = () => now;
+        display.Monitors.Add(LivingRoomTv());
+        display.FailQueries = failsAtStartup;
+        engine.Initialize(config);
+        applier.SetActiveProfileId("prof-work");
+
+        display.FailQueries = true;
+        now = now.AddMinutes(1);
+        Assert.False(await engine.EvaluateHardwareChangeAsync(config, isDeviceHotplugEvent: true));
+
+        display.FailQueries = false;
+        for (int i = 0; i < 2; i++)
+        {
+            now = now.AddMinutes(1);
+            await engine.EvaluateHardwareChangeAsync(config);
+        }
+
+        Assert.Equal("prof-work", applier.ActiveProfileId);
+        Assert.False(engine.IsRuleCurrentlyActive("rule-tv"));
+    }
+
+    [Theory]
+    [InlineData(2, "prof-work")]  // Blink: driver reset or link renegotiation
+    [InlineData(60, "prof-tv")]   // The user really turned the TV off and on again
+    public async Task MonitorThatVanishesAndReturns_FiresRuleOnlyWhenItWasReallyOff(int secondsAway, string expectedProfile)
+    {
+        var (display, _, _, _, applier, engine, config) = CreateLivingRoomScenario();
+        var now = DateTimeOffset.UtcNow;
+        engine.UtcNowProvider = () => now;
+        display.Monitors.Add(LivingRoomTv());
+        engine.Initialize(config);
+        applier.SetActiveProfileId("prof-work");
+        var all = display.Monitors;
+
+        // Every display drops at once and comes back, twice in a row
+        for (int i = 0; i < 2; i++)
+        {
+            now = now.AddMinutes(1);
+            display.Monitors = [];
+            await engine.EvaluateHardwareChangeAsync(config);
+            now = now.AddSeconds(secondsAway);
+            display.Monitors = all;
+            await engine.EvaluateHardwareChangeAsync(config);
+            Assert.Equal(expectedProfile, applier.ActiveProfileId);
+        }
+    }
+
+    [Fact]
+    public async Task TvDroppingBrieflyWhileItsRuleIsActive_FiresTheRuleAgainWhenItReturns()
+    {
+        var (display, _, _, _, applier, engine, config) = CreateLivingRoomScenario();
+        var now = DateTimeOffset.UtcNow;
+        engine.UtcNowProvider = () => now;
+        var tv = LivingRoomTv();
+        display.Monitors.Add(tv);
+        await engine.EvaluateHardwareChangeAsync(config);
+        Assert.Equal("prof-tv", applier.ActiveProfileId);
+
+        now = now.AddMinutes(1);
+        tv.IsAvailable = false;
+        await engine.EvaluateHardwareChangeAsync(config);
+        Assert.Equal("prof-work", applier.ActiveProfileId);
+
+        // The drop reverted the profile, so ignoring the return would leave the user on the desk monitors
+        now = now.AddSeconds(5);
+        tv.IsAvailable = true;
+        await engine.EvaluateHardwareChangeAsync(config);
+        Assert.Equal("prof-tv", applier.ActiveProfileId);
     }
 
     [Fact]

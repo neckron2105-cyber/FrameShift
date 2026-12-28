@@ -17,9 +17,12 @@ public sealed class ConfigStore : IConfigStore
 
     private readonly object _fileLock = new();
     private AppConfig? _lastImportedConfig;
+    private bool _unreadOriginalNeedsCopy;
+    private bool _keepExistingBackup;
 
     public string ConfigFilePath { get; }
     public bool LastLoadFailed { get; private set; }
+    public bool LastLoadRecoveredFromBackup { get; private set; }
     public string? LastLoadError { get; private set; }
 
     public ConfigStore(string? customPath = null)
@@ -52,7 +55,10 @@ public sealed class ConfigStore : IConfigStore
         lock (_fileLock)
         {
             LastLoadFailed = false;
+            LastLoadRecoveredFromBackup = false;
             LastLoadError = null;
+            _unreadOriginalNeedsCopy = false;
+            _keepExistingBackup = false;
 
             if (!File.Exists(ConfigFilePath))
             {
@@ -61,23 +67,80 @@ public sealed class ConfigStore : IConfigStore
 
             try
             {
-                string json = File.ReadAllText(ConfigFilePath);
-                ValidateRawConfigJson(json);
-                var config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
-                if (config is null || config.Settings is null)
-                {
-                    throw new InvalidDataException("El archivo de configuración está vacío o tiene una estructura inválida.");
-                }
-
-                NormalizeLoadedConfig(config);
-                return config;
+                return ReadConfigFile(ConfigFilePath);
             }
             catch (Exception ex)
             {
                 LastLoadFailed = true;
                 LastLoadError = ex.Message;
-                TryCreateCorruptBackup();
-                return new AppConfig();
+                _unreadOriginalNeedsCopy = !TryCreateCorruptBackup();
+                return RecoverFromBackup(originalIsLocked: ex is IOException or UnauthorizedAccessException);
+            }
+        }
+    }
+
+    private AppConfig RecoverFromBackup(bool originalIsLocked)
+    {
+        string backupPath = ConfigFilePath + ".bak";
+        if (!File.Exists(backupPath))
+        {
+            return new AppConfig();
+        }
+
+        AppConfig recovered;
+        try
+        {
+            recovered = ReadConfigFile(backupPath);
+        }
+        catch
+        {
+            // Starting empty: never let this session's saves replace a backup that may still be salvageable
+            _keepExistingBackup = true;
+            return new AppConfig();
+        }
+
+        LastLoadRecoveredFromBackup = true;
+
+        // A damaged file that already has a copy can be repaired right away. A locked one may hold newer data: leave it.
+        if (!originalIsLocked && !_unreadOriginalNeedsCopy)
+        {
+            try
+            {
+                File.Copy(backupPath, ConfigFilePath, overwrite: true);
+                LastLoadFailed = false;
+            }
+            catch { }
+        }
+        return recovered;
+    }
+
+    private static AppConfig ReadConfigFile(string path)
+    {
+        string json = ReadAllTextWithRetry(path);
+        ValidateRawConfigJson(json);
+        var config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
+        if (config is null || config.Settings is null)
+        {
+            throw new InvalidDataException(Lang.T("El archivo de configuración está vacío o tiene una estructura inválida.", "The settings file is empty or has an invalid structure."));
+        }
+
+        NormalizeLoadedConfig(config);
+        return config;
+    }
+
+    /// <summary>Reintenta los bloqueos breves (antivirus, copias de seguridad, sincronización en la nube).</summary>
+    private static string ReadAllTextWithRetry(string path)
+    {
+        const int maxAttempts = 6;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception ex) when (attempt < maxAttempts && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
             }
         }
     }
@@ -118,8 +181,15 @@ public sealed class ConfigStore : IConfigStore
                 Directory.CreateDirectory(dir);
             }
 
+            // The current file was never read nor copied: keep a copy or fail, but don't destroy it silently
+            if (_unreadOriginalNeedsCopy && File.Exists(ConfigFilePath))
+            {
+                File.Copy(ConfigFilePath, GetCorruptCopyPath(), overwrite: true);
+            }
+            _unreadOriginalNeedsCopy = false;
+
             // Preserve a recoverable backup of the last valid config before replacing
-            if (updateBackup && File.Exists(ConfigFilePath) && !LastLoadFailed)
+            if (updateBackup && !_keepExistingBackup && File.Exists(ConfigFilePath) && !LastLoadFailed)
             {
                 try
                 {
@@ -160,7 +230,7 @@ public sealed class ConfigStore : IConfigStore
     {
         if (string.IsNullOrWhiteSpace(sourcePath) || !File.Exists(sourcePath))
         {
-            throw new FileNotFoundException("No se encontró el archivo de configuración a importar.", sourcePath);
+            throw new FileNotFoundException(Lang.T("No se encontró el archivo de configuración a importar.", "The settings file to import was not found."), sourcePath);
         }
 
         string json = File.ReadAllText(sourcePath);
@@ -173,7 +243,7 @@ public sealed class ConfigStore : IConfigStore
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"El archivo JSON tiene errores de sintaxis: {ex.Message}", ex);
+            throw new InvalidDataException(Lang.T($"El archivo JSON tiene errores de sintaxis: {ex.Message}", $"The JSON file has syntax errors: {ex.Message}"), ex);
         }
 
         ValidateImportedConfig(imported);
@@ -204,7 +274,7 @@ public sealed class ConfigStore : IConfigStore
     {
         if (string.IsNullOrWhiteSpace(json))
         {
-            throw new InvalidDataException("El archivo JSON está vacío.");
+            throw new InvalidDataException(Lang.T("El archivo JSON está vacío.", "The JSON file is empty."));
         }
 
         JsonDocument doc;
@@ -214,7 +284,7 @@ public sealed class ConfigStore : IConfigStore
         }
         catch (JsonException ex)
         {
-            throw new InvalidDataException($"El archivo JSON tiene errores de sintaxis: {ex.Message}", ex);
+            throw new InvalidDataException(Lang.T($"El archivo JSON tiene errores de sintaxis: {ex.Message}", $"The JSON file has syntax errors: {ex.Message}"), ex);
         }
 
         using (doc)
@@ -222,7 +292,7 @@ public sealed class ConfigStore : IConfigStore
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                throw new InvalidDataException("El archivo JSON debe contener un objeto de configuración de FrameShift.");
+                throw new InvalidDataException(Lang.T("El archivo JSON debe contener un objeto de configuración de FrameShift.", "The JSON file must contain a FrameShift settings object."));
             }
 
             bool hasSettings = false;
@@ -234,7 +304,7 @@ public sealed class ConfigStore : IConfigStore
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Object)
                     {
-                        throw new InvalidDataException("La sección 'settings' debe ser un objeto JSON válido.");
+                        throw new InvalidDataException(Lang.T("La sección 'settings' debe ser un objeto JSON válido.", "The 'settings' section must be a valid JSON object."));
                     }
                     hasSettings = true;
                 }
@@ -242,7 +312,7 @@ public sealed class ConfigStore : IConfigStore
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Array)
                     {
-                        throw new InvalidDataException("La sección 'profiles' debe ser una lista JSON válida.");
+                        throw new InvalidDataException(Lang.T("La sección 'profiles' debe ser una lista JSON válida.", "The 'profiles' section must be a valid JSON list."));
                     }
                     hasProfiles = true;
                 }
@@ -251,7 +321,7 @@ public sealed class ConfigStore : IConfigStore
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Object)
                     {
-                        throw new InvalidDataException($"La sección '{prop.Name}' debe ser un objeto JSON válido.");
+                        throw new InvalidDataException(Lang.T($"La sección '{prop.Name}' debe ser un objeto JSON válido.", $"The '{prop.Name}' section must be a valid JSON object."));
                     }
                 }
                 else if (prop.Name.Equals("rules", StringComparison.OrdinalIgnoreCase) ||
@@ -260,14 +330,14 @@ public sealed class ConfigStore : IConfigStore
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Array)
                     {
-                        throw new InvalidDataException($"La sección '{prop.Name}' debe ser una lista JSON válida.");
+                        throw new InvalidDataException(Lang.T($"La sección '{prop.Name}' debe ser una lista JSON válida.", $"The '{prop.Name}' section must be a valid JSON list."));
                     }
                 }
                 else if (prop.Name.Equals("schemaVersion", StringComparison.OrdinalIgnoreCase))
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Number)
                     {
-                        throw new InvalidDataException("La propiedad 'schemaVersion' debe ser numérica.");
+                        throw new InvalidDataException(Lang.T("La propiedad 'schemaVersion' debe ser numérica.", "The 'schemaVersion' property must be a number."));
                     }
                 }
             }
@@ -275,7 +345,7 @@ public sealed class ConfigStore : IConfigStore
             if (!hasSettings || !hasProfiles)
             {
                 throw new InvalidDataException(
-                    "El archivo JSON no contiene la estructura reconocida de FrameShift (faltan las secciones obligatorias 'settings' y 'profiles').");
+                    Lang.T("El archivo JSON no contiene la estructura reconocida de FrameShift (faltan las secciones obligatorias 'settings' y 'profiles').", "The JSON file is not a FrameShift settings file (the required 'settings' and 'profiles' sections are missing)."));
             }
         }
     }
@@ -311,53 +381,53 @@ public sealed class ConfigStore : IConfigStore
     {
         if (config is null)
         {
-            throw new InvalidDataException("El archivo JSON no contiene una configuración válida de FrameShift.");
+            throw new InvalidDataException(Lang.T("El archivo JSON no contiene una configuración válida de FrameShift.", "The JSON file does not contain valid FrameShift settings."));
         }
 
         if (config.SchemaVersion < 1 || config.SchemaVersion > MaxSupportedSchemaVersion)
         {
-            throw new InvalidDataException($"Versión de esquema no compatible ({config.SchemaVersion}).");
+            throw new InvalidDataException(Lang.T($"Versión de esquema no compatible ({config.SchemaVersion}).", $"Unsupported schema version ({config.SchemaVersion})."));
         }
 
         if (config.Settings is null)
         {
-            throw new InvalidDataException("La sección 'settings' es obligatoria y no puede ser nula.");
+            throw new InvalidDataException(Lang.T("La sección 'settings' es obligatoria y no puede ser nula.", "The 'settings' section is required and can't be null."));
         }
 
         if (config.XInputTrigger is null)
         {
-            throw new InvalidDataException("La sección 'xInputTrigger' es obligatoria y no puede ser nula.");
+            throw new InvalidDataException(Lang.T("La sección 'xInputTrigger' es obligatoria y no puede ser nula.", "The 'xInputTrigger' section is required and can't be null."));
         }
 
         if (config.GamingMode is null)
         {
-            throw new InvalidDataException("La sección 'gamingMode' es obligatoria y no puede ser nula.");
+            throw new InvalidDataException(Lang.T("La sección 'gamingMode' es obligatoria y no puede ser nula.", "The 'gamingMode' section is required and can't be null."));
         }
 
         if (config.Profiles is null || config.Profiles.Any(p => p is null))
         {
-            throw new InvalidDataException("La lista 'profiles' es inválida o contiene elementos nulos.");
+            throw new InvalidDataException(Lang.T("La lista 'profiles' es inválida o contiene elementos nulos.", "The 'profiles' list is invalid or contains null items."));
         }
 
         if (config.Rules is null || config.Rules.Any(r => r is null))
         {
-            throw new InvalidDataException("La lista 'rules' es inválida o contiene elementos nulos.");
+            throw new InvalidDataException(Lang.T("La lista 'rules' es inválida o contiene elementos nulos.", "The 'rules' list is invalid or contains null items."));
         }
 
         if (config.ProcessRules is null || config.ProcessRules.Any(r => r is null))
         {
-            throw new InvalidDataException("La lista 'processRules' es inválida o contiene elementos nulos.");
+            throw new InvalidDataException(Lang.T("La lista 'processRules' es inválida o contiene elementos nulos.", "The 'processRules' list is invalid or contains null items."));
         }
 
         if (config.KnownMonitors is null || config.KnownMonitors.Any(m => m is null))
         {
-            throw new InvalidDataException("La lista 'knownMonitors' es inválida o contiene elementos nulos.");
+            throw new InvalidDataException(Lang.T("La lista 'knownMonitors' es inválida o contiene elementos nulos.", "The 'knownMonitors' list is invalid or contains null items."));
         }
 
         if (config.XInputTrigger.ControllerAssignments is null ||
             config.XInputTrigger.ControllerAssignments.Any(a => a is null))
         {
-            throw new InvalidDataException("La lista 'controllerAssignments' es inválida o contiene elementos nulos.");
+            throw new InvalidDataException(Lang.T("La lista 'controllerAssignments' es inválida o contiene elementos nulos.", "The 'controllerAssignments' list is invalid or contains null items."));
         }
 
         var profileIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -365,32 +435,32 @@ public sealed class ConfigStore : IConfigStore
         {
             if (string.IsNullOrWhiteSpace(profile.Id))
             {
-                throw new InvalidDataException("Cada perfil debe tener un identificador 'id' no vacío.");
+                throw new InvalidDataException(Lang.T("Cada perfil debe tener un identificador 'id' no vacío.", "Every profile must have a non-empty 'id'."));
             }
 
             if (!profileIds.Add(profile.Id))
             {
-                throw new InvalidDataException($"Hay perfiles duplicados con el mismo ID ('{profile.Id}').");
+                throw new InvalidDataException(Lang.T($"Hay perfiles duplicados con el mismo ID ('{profile.Id}').", $"There are duplicate profiles with the same ID ('{profile.Id}')."));
             }
 
             if (string.IsNullOrWhiteSpace(profile.Name))
             {
-                throw new InvalidDataException($"El perfil '{profile.Id}' debe tener un nombre válido.");
+                throw new InvalidDataException(Lang.T($"El perfil '{profile.Id}' debe tener un nombre válido.", $"Profile '{profile.Id}' must have a valid name."));
             }
 
             if (profile.Monitors is null || profile.Monitors.Any(m => m is null))
             {
-                throw new InvalidDataException($"El perfil '{profile.Name}' contiene entradas de monitor nulas.");
+                throw new InvalidDataException(Lang.T($"El perfil '{profile.Name}' contiene entradas de monitor nulas.", $"Profile '{profile.Name}' contains null monitor entries."));
             }
 
             if (profile.AppsToLaunch is null || profile.AppsToLaunch.Any(a => a is null))
             {
-                throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de apertura nulas.");
+                throw new InvalidDataException(Lang.T($"El perfil '{profile.Name}' contiene acciones de apertura nulas.", $"Profile '{profile.Name}' contains null launch actions."));
             }
 
             if (profile.AppsToClose is null || profile.AppsToClose.Any(a => a is null))
             {
-                throw new InvalidDataException($"El perfil '{profile.Name}' contiene acciones de cierre nulas.");
+                throw new InvalidDataException(Lang.T($"El perfil '{profile.Name}' contiene acciones de cierre nulas.", $"Profile '{profile.Name}' contains null close actions."));
             }
         }
 
@@ -398,14 +468,14 @@ public sealed class ConfigStore : IConfigStore
         {
             if (string.IsNullOrWhiteSpace(rule.TargetProfileId) || !profileIds.Contains(rule.TargetProfileId))
             {
-                throw new InvalidDataException($"La regla de pantalla '{rule.Name}' apunta a un perfil inexistente ('{rule.TargetProfileId}').");
+                throw new InvalidDataException(Lang.T($"La regla de pantalla '{rule.Name}' apunta a un perfil inexistente ('{rule.TargetProfileId}').", $"Display rule '{rule.Name}' points to a missing profile ('{rule.TargetProfileId}')."));
             }
 
             if (rule.RevertMode == RuleRevertMode.ApplySpecificProfile &&
                 !string.IsNullOrWhiteSpace(rule.RevertProfileId) &&
                 !profileIds.Contains(rule.RevertProfileId))
             {
-                throw new InvalidDataException($"La regla '{rule.Name}' referencia un perfil de reversión inexistente.");
+                throw new InvalidDataException(Lang.T($"La regla '{rule.Name}' referencia un perfil de reversión inexistente.", $"Rule '{rule.Name}' refers to a missing revert profile."));
             }
         }
 
@@ -413,14 +483,14 @@ public sealed class ConfigStore : IConfigStore
         {
             if (string.IsNullOrWhiteSpace(procRule.TargetProfileId) || !profileIds.Contains(procRule.TargetProfileId))
             {
-                throw new InvalidDataException($"La regla por app '{procRule.Name}' apunta a un perfil inexistente ('{procRule.TargetProfileId}').");
+                throw new InvalidDataException(Lang.T($"La regla por app '{procRule.Name}' apunta a un perfil inexistente ('{procRule.TargetProfileId}').", $"App rule '{procRule.Name}' points to a missing profile ('{procRule.TargetProfileId}')."));
             }
 
             if (procRule.RevertMode == RuleRevertMode.ApplySpecificProfile &&
                 !string.IsNullOrWhiteSpace(procRule.RevertProfileId) &&
                 !profileIds.Contains(procRule.RevertProfileId))
             {
-                throw new InvalidDataException($"La regla por app '{procRule.Name}' referencia un perfil de reversión inexistente.");
+                throw new InvalidDataException(Lang.T($"La regla por app '{procRule.Name}' referencia un perfil de reversión inexistente.", $"App rule '{procRule.Name}' refers to a missing revert profile."));
             }
         }
 
@@ -428,39 +498,39 @@ public sealed class ConfigStore : IConfigStore
         {
             if (string.IsNullOrWhiteSpace(assign.TargetProfileId) || !profileIds.Contains(assign.TargetProfileId))
             {
-                throw new InvalidDataException($"La asignación de control '{assign.ControllerName}' apunta a un perfil inexistente.");
+                throw new InvalidDataException(Lang.T($"La asignación de control '{assign.ControllerName}' apunta a un perfil inexistente.", $"Controller assignment '{assign.ControllerName}' points to a missing profile."));
             }
 
             if (assign.RevertMode == RuleRevertMode.ApplySpecificProfile &&
                 !string.IsNullOrWhiteSpace(assign.RevertProfileId) &&
                 !profileIds.Contains(assign.RevertProfileId))
             {
-                throw new InvalidDataException($"La asignación de control '{assign.ControllerName}' referencia un perfil de reversión inexistente.");
+                throw new InvalidDataException(Lang.T($"La asignación de control '{assign.ControllerName}' referencia un perfil de reversión inexistente.", $"Controller assignment '{assign.ControllerName}' refers to a missing revert profile."));
             }
         }
 
         if (!string.IsNullOrWhiteSpace(config.XInputTrigger.TargetProfileId) &&
             !profileIds.Contains(config.XInputTrigger.TargetProfileId))
         {
-            throw new InvalidDataException("El perfil predeterminado de control referencia un perfil inexistente.");
+            throw new InvalidDataException(Lang.T("El perfil predeterminado de control referencia un perfil inexistente.", "The default controller profile refers to a missing profile."));
         }
 
         if (!string.IsNullOrWhiteSpace(config.XInputTrigger.RevertProfileId) &&
             !profileIds.Contains(config.XInputTrigger.RevertProfileId))
         {
-            throw new InvalidDataException("El perfil de reversión de control referencia un perfil inexistente.");
+            throw new InvalidDataException(Lang.T("El perfil de reversión de control referencia un perfil inexistente.", "The controller revert profile refers to a missing profile."));
         }
 
         if (!string.IsNullOrWhiteSpace(config.GamingMode.TargetProfileId) &&
             !profileIds.Contains(config.GamingMode.TargetProfileId))
         {
-            throw new InvalidDataException("El perfil de modo consola referencia un perfil inexistente.");
+            throw new InvalidDataException(Lang.T("El perfil de modo consola referencia un perfil inexistente.", "The console mode profile refers to a missing profile."));
         }
 
         if (!string.IsNullOrWhiteSpace(config.GamingMode.RevertProfileId) &&
             !profileIds.Contains(config.GamingMode.RevertProfileId))
         {
-            throw new InvalidDataException("El perfil de reversión de modo consola referencia un perfil inexistente.");
+            throw new InvalidDataException(Lang.T("El perfil de reversión de modo consola referencia un perfil inexistente.", "The console mode revert profile refers to a missing profile."));
         }
     }
 
@@ -486,6 +556,28 @@ public sealed class ConfigStore : IConfigStore
             (IsGamingModeRevert ? 1 : 0);
 
         public bool HasReferences => TotalReferences > 0;
+
+        /// <summary>Una línea por cada tipo de regla o ajuste que usa el perfil.</summary>
+        public IReadOnlyList<string> Describe()
+        {
+            var lines = new List<string>();
+            Add(DisplayRuleTargets, Lang.T("Reglas de pantalla (destino)", "Display rules (target)"));
+            Add(DisplayRuleReverts, Lang.T("Reglas de pantalla (reversión)", "Display rules (revert)"));
+            Add(ProcessRuleTargets, Lang.T("Reglas de app/juego (destino)", "App/game rules (target)"));
+            Add(ProcessRuleReverts, Lang.T("Reglas de app/juego (reversión)", "App/game rules (revert)"));
+            Add(ControllerAssignmentTargets, Lang.T("Perfiles por control (destino)", "Controller profiles (target)"));
+            Add(ControllerAssignmentReverts, Lang.T("Perfiles por control (reversión)", "Controller profiles (revert)"));
+            if (IsDefaultControllerTarget || IsDefaultControllerRevert)
+                lines.Add(Lang.T("• Disparador de control predeterminado", "• Default controller trigger"));
+            if (IsGamingModeTarget || IsGamingModeRevert)
+                lines.Add(Lang.T("• Modo consola / juego", "• Console / Gaming Mode"));
+            return lines;
+
+            void Add(IReadOnlyList<string> names, string label)
+            {
+                if (names.Count > 0) lines.Add($"• {label}: {string.Join(", ", names)}");
+            }
+        }
     }
 
     public static ProfileReferenceSummary FindProfileReferences(AppConfig config, string profileId)
@@ -698,14 +790,18 @@ public sealed class ConfigStore : IConfigStore
         config.KnownMonitors.RemoveAll(m => m is null);
     }
 
-    private void TryCreateCorruptBackup()
+    private string GetCorruptCopyPath() => $"{ConfigFilePath}.corrupt-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.bak";
+
+    private bool TryCreateCorruptBackup()
     {
         try
         {
-            if (!File.Exists(ConfigFilePath)) return;
-            string backupPath = $"{ConfigFilePath}.corrupt-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.bak";
-            File.Copy(ConfigFilePath, backupPath, overwrite: true);
+            File.Copy(ConfigFilePath, GetCorruptCopyPath(), overwrite: true);
+            return true;
         }
-        catch { }
+        catch
+        {
+            return false;
+        }
     }
 }

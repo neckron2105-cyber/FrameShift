@@ -1,4 +1,5 @@
 using Microsoft.UI.Dispatching;
+using MonitorFlow.Core;
 using MonitorFlow.Core.Models;
 using MonitorFlow.Core.Services;
 
@@ -49,6 +50,16 @@ public sealed class AppController : IDisposable
     public event EventHandler? OpenMainWindowRequested;
     public event EventHandler? ExitAppRequested;
 
+    private readonly bool _configLoadProblem;
+    private readonly bool _configRecovered;
+
+    /// <summary>Aviso para el usuario si config.json no se pudo leer al arrancar; null si todo fue bien.</summary>
+    public (string Title, string Message)? ConfigLoadWarning => !_configLoadProblem
+        ? null
+        : _configRecovered
+            ? (Loc.T("Shell.ConfigRecoveredTitle"), Loc.T("Shell.ConfigRecovered"))
+            : (Loc.T("Shell.ConfigUnreadableTitle"), Loc.T("Shell.ConfigUnreadable"));
+
     public AppController(DispatcherQueue dispatcher, bool startMinimized = false,
         IConfigStore? configStore = null, IXInputService? xInputService = null)
     {
@@ -81,21 +92,34 @@ public sealed class AppController : IDisposable
         HostWindow = new Win32HostWindow();
 
         Config = ConfigStore.Load();
-        if (ConfigStore.LastLoadFailed)
+        Loc.SetLanguage(Config.Settings.Language);
+        if (ConfigStore.LastLoadRecoveredFromBackup)
         {
-            Logger.Log(ActivityLevel.Error, "Configuración",
-                $"No se pudo leer config.json ({ConfigStore.LastLoadError}). Se creó un respaldo .corrupt y se evitará sobrescribir el archivo automáticamente.");
+            Logger.Log(ActivityLevel.Warning, Lang.T("Configuración", "Settings"),
+                Lang.T($"No se pudo leer config.json ({ConfigStore.LastLoadError}). Se cargó el último respaldo (config.json.bak); el archivo original se conserva.", $"Could not read config.json ({ConfigStore.LastLoadError}). The latest backup (config.json.bak) was loaded; the original file is kept."));
         }
+        else if (ConfigStore.LastLoadFailed)
+        {
+            Logger.Log(ActivityLevel.Error, Lang.T("Configuración", "Settings"),
+                Lang.T($"No se pudo leer config.json ({ConfigStore.LastLoadError}) ni un respaldo válido. El archivo original se conserva y no se sobrescribirá automáticamente.", $"Could not read config.json ({ConfigStore.LastLoadError}) or a valid backup. The original file is kept and won't be overwritten automatically."));
+        }
+        _configLoadProblem = ConfigStore.LastLoadFailed || ConfigStore.LastLoadRecoveredFromBackup;
+        _configRecovered = ConfigStore.LastLoadRecoveredFromBackup;
         ProfileApplier.ProtectWindowsDisplaySettings = Config.Settings.ProtectWindowsDisplaySettings;
         ProfileApplier.RememberWindowPositions = Config.Settings.RememberWindowPositions;
 
-        Loc.SetLanguage(Config.Settings.Language);
         ThemeService.ApplyTheme(Config.Settings.ThemeMode);
 
         WireEvents();
 
         // Register tray icon & global hotkeys IMMEDIATELY so the service is responsive in milliseconds!
         SyncHostBindings();
+
+        // Without a visible window the tray is the only place to warn; MainWindow shows its own notice when it opens
+        if (startMinimized && ConfigLoadWarning is { } warning)
+        {
+            HostWindow.ShowBalloonNotification(warning.Title, warning.Message);
+        }
 
         ThemeService.ThemeChanged += (_, isLight) =>
         {
@@ -133,7 +157,7 @@ public sealed class AppController : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(ActivityLevel.Warning, "Sistema", $"Error durante inicialización en segundo plano: {ex.Message}");
+                    Logger.Log(ActivityLevel.Warning, Lang.T("Sistema", "System"), Lang.T($"Error durante inicialización en segundo plano: {ex.Message}", $"Error during background startup: {ex.Message}"));
                 }
                 finally
                 {
@@ -168,7 +192,7 @@ public sealed class AppController : IDisposable
             _ = RunXInputPollLoopAsync(_lifecycleCts.Token);
         }
 
-        Logger.Log(ActivityLevel.Success, "Sistema", "FrameShift listo y vigilando pantallas y controles.");
+        Logger.Log(ActivityLevel.Success, Lang.T("Sistema", "System"), Lang.T("FrameShift listo y vigilando pantallas y controles.", "FrameShift is ready and watching displays and controllers."));
     }
 
     private void WireEvents()
@@ -184,7 +208,7 @@ public sealed class AppController : IDisposable
             var profile = Config.Profiles.FirstOrDefault(p => p.Id == profileId);
             if (profile is not null)
             {
-                Logger.Log(ActivityLevel.Info, "Atajos", $"Atajo ejecutado para '{profile.Name}'.");
+                Logger.Log(ActivityLevel.Info, Lang.T("Atajos", "Shortcuts"), Lang.T($"Atajo ejecutado para '{profile.Name}'.", $"Shortcut used for '{profile.Name}'."));
                 _ = ApplyProfileAsync(profile, wasAutomatic: false);
             }
         };
@@ -207,8 +231,8 @@ public sealed class AppController : IDisposable
         {
             Config.Settings.AutomationEnabled = !Config.Settings.AutomationEnabled;
             SaveConfig();
-            Logger.Log(ActivityLevel.Info, "Automatización",
-                Config.Settings.AutomationEnabled ? "Reglas automáticas reanudadas." : "Reglas automáticas pausadas.");
+            Logger.Log(ActivityLevel.Info, Lang.T("Automatización", "Automation"),
+                Config.Settings.AutomationEnabled ? Lang.T("Reglas automáticas reanudadas.", "Automatic rules resumed.") : Lang.T("Reglas automáticas pausadas.", "Automatic rules paused."));
         };
 
         HostWindow.TrayOpenRequested += (_, _) => OpenMainWindowRequested?.Invoke(this, EventArgs.Empty);
@@ -360,7 +384,10 @@ public sealed class AppController : IDisposable
 
     public void RefreshDevices(bool includeModes = true)
     {
-        CurrentMonitors = DisplayService.GetMonitors(includeModes);
+        if (DisplayService.TryGetMonitors(includeModes, out var monitors))
+        {
+            CurrentMonitors = monitors; // On a failed query keep the last known state instead of showing "no displays"
+        }
         CurrentAudioDevices = AudioService.GetPlaybackDevices();
         if (RuleEngine.MergeKnownMonitors(Config, CurrentMonitors) && !ConfigStore.LastLoadFailed)
         {
@@ -418,7 +445,7 @@ public sealed class AppController : IDisposable
         var profile = DisplayService.CaptureCurrentProfile(name, audio?.Id, audio?.Name, includeModeAndHdrOverrides);
         Config.Profiles.Add(profile);
         SaveConfig();
-        Logger.Log(ActivityLevel.Success, "Perfiles", $"Perfil '{profile.Name}' capturado y guardado.");
+        Logger.Log(ActivityLevel.Success, Lang.T("Perfiles", "Profiles"), Lang.T($"Perfil '{profile.Name}' capturado y guardado.", $"Profile '{profile.Name}' captured and saved."));
         return profile;
     }
 
@@ -486,7 +513,7 @@ public sealed class AppController : IDisposable
 
         SaveConfig();
         SyncActiveProfileWithLiveState();
-        Logger.Log(ActivityLevel.Success, "Configuración", "Configuración importada y aplicada.");
+        Logger.Log(ActivityLevel.Success, Lang.T("Configuración", "Settings"), Lang.T("Configuración importada y aplicada.", "Settings imported and applied."));
     }
 
     public void SetStartWithWindows(bool enabled)
@@ -495,14 +522,12 @@ public sealed class AppController : IDisposable
         StartupService.SetEnabled(enabled, exePath);
         Config.Settings.StartWithWindows = enabled;
         SaveConfig();
-        Logger.Log(ActivityLevel.Info, "Sistema",
-            enabled ? "Inicio automático con Windows activado." : "Inicio automático con Windows desactivado.");
+        Logger.Log(ActivityLevel.Info, Lang.T("Sistema", "System"),
+            enabled ? Lang.T("Inicio automático con Windows activado.", "Start with Windows turned on.") : Lang.T("Inicio automático con Windows desactivado.", "Start with Windows turned off."));
     }
 
     /// <summary>
-    /// Asistente rápido para el escenario clásico:
-    /// Al encender la TV/pantalla elegida, apaga los demás monitores y la vuelve principal;
-    /// al apagarla, restaura los monitores de trabajo.
+    /// Crea y guarda los perfiles y la regla de <see cref="LivingRoomWizard"/>.
     /// </summary>
     public (DisplayProfile WorkProfile, DisplayProfile TvProfile, AutomationRule Rule) CreateLivingRoomTvWizard(
         KnownMonitorRecord tvMonitor,
@@ -511,123 +536,18 @@ public sealed class AppController : IDisposable
         AudioDeviceInfo? workAudio,
         string? appToLaunchOnTv)
     {
-        var allMonitors = GetAllKnownAndLiveMonitors();
-
-        // 1. Perfil "Modo Trabajo" (todos los demás activos, TV desconectada)
-        var workProfile = new DisplayProfile
-        {
-            Name = "Modo Trabajo",
-            Description = "Monitores de escritorio activos y pantalla de sala desconectada",
-            IconGlyph = "\uE7F4",
-            DefaultAudioDeviceId = workAudio?.Id,
-            DefaultAudioDeviceName = workAudio?.Name
-        };
-
-        var nonTvMonitors = allMonitors
-            .Where(m => !string.Equals(m.MonitorId, tvMonitor.MonitorId, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-
-        string? primaryWorkMonitorId = nonTvMonitors
-            .FirstOrDefault(m => CurrentMonitors.Any(live =>
-                string.Equals(live.MonitorId, m.MonitorId, StringComparison.OrdinalIgnoreCase) && live.IsPrimary))
-            ?.MonitorId
-            ?? nonTvMonitors.FirstOrDefault()?.MonitorId;
-
-        foreach (var mon in allMonitors)
-        {
-            bool isTv = string.Equals(mon.MonitorId, tvMonitor.MonitorId, StringComparison.OrdinalIgnoreCase);
-
-            if (isTv)
-            {
-                workProfile.Monitors.Add(new MonitorProfileEntry
-                {
-                    MonitorId = mon.MonitorId,
-                    MonitorFriendlyName = mon.FriendlyName,
-                    EdidManufactureId = mon.EdidManufactureId,
-                    EdidProductCodeId = mon.EdidProductCodeId,
-                    Action = MonitorAction.Disconnect,
-                    IsPrimary = false,
-                    OverrideDisplaySettings = false,
-                    HdrState = HdrAction.Ignore
-                });
-            }
-            else
-            {
-                bool isPrimary = string.Equals(mon.MonitorId, primaryWorkMonitorId, StringComparison.OrdinalIgnoreCase);
-
-                workProfile.Monitors.Add(new MonitorProfileEntry
-                {
-                    MonitorId = mon.MonitorId,
-                    MonitorFriendlyName = mon.FriendlyName,
-                    EdidManufactureId = mon.EdidManufactureId,
-                    EdidProductCodeId = mon.EdidProductCodeId,
-                    Action = MonitorAction.Enable,
-                    IsPrimary = isPrimary,
-                    OverrideDisplaySettings = false,
-                    HdrState = HdrAction.Ignore
-                });
-            }
-        }
-
-        // 2. Perfil "Modo Sala / TV" (solo TV activa y principal, monitores de trabajo desconectados)
-        var tvProfile = new DisplayProfile
-        {
-            Name = $"Modo {tvMonitor.FriendlyName}",
-            Description = "Solo pantalla de sala como principal, monitores de trabajo apagados (respeta resolución, Hz y escala de Windows)",
-            IconGlyph = "\uE7F4",
-            DefaultAudioDeviceId = tvAudio?.Id,
-            DefaultAudioDeviceName = tvAudio?.Name
-        };
-
-        if (!string.IsNullOrWhiteSpace(appToLaunchOnTv))
-        {
-            tvProfile.AppsToLaunch.Add(new AppLaunchAction
-            {
-                ExecutablePath = appToLaunchOnTv.Trim(),
-                SkipIfAlreadyRunning = true
-            });
-        }
-
-        foreach (var mon in allMonitors)
-        {
-            bool isTv = string.Equals(mon.MonitorId, tvMonitor.MonitorId, StringComparison.OrdinalIgnoreCase);
-
-            tvProfile.Monitors.Add(new MonitorProfileEntry
-            {
-                MonitorId = mon.MonitorId,
-                MonitorFriendlyName = mon.FriendlyName,
-                EdidManufactureId = mon.EdidManufactureId,
-                EdidProductCodeId = mon.EdidProductCodeId,
-                Action = isTv ? MonitorAction.Enable : MonitorAction.Disconnect,
-                IsPrimary = isTv,
-                OverrideDisplaySettings = false,
-                HdrState = isTv ? (enableHdrOnTv ? HdrAction.Enable : HdrAction.Ignore) : HdrAction.Ignore
-            });
-        }
-
-        // 3. Regla automática con reversión al Modo Trabajo
-        var rule = new AutomationRule
-        {
-            Name = $"Encender {tvMonitor.FriendlyName} → Modo Sala",
-            IsEnabled = true,
-            Priority = 1,
-            TriggerMonitorId = tvMonitor.MonitorId,
-            TriggerMonitorName = tvMonitor.FriendlyName,
-            TriggerEdidManufactureId = tvMonitor.EdidManufactureId,
-            TriggerEdidProductCodeId = tvMonitor.EdidProductCodeId,
-            TriggerEvent = RuleTriggerEvent.MonitorConnected,
-            TargetProfileId = tvProfile.Id,
-            RevertMode = RuleRevertMode.ApplySpecificProfile,
-            RevertProfileId = workProfile.Id
-        };
+        var (workProfile, tvProfile, rule) = LivingRoomWizard.Build(
+            GetAllKnownAndLiveMonitors(),
+            CurrentMonitors.FirstOrDefault(m => m.IsPrimary)?.MonitorId,
+            tvMonitor, enableHdrOnTv, tvAudio, workAudio, appToLaunchOnTv);
 
         Config.Profiles.Add(workProfile);
         Config.Profiles.Add(tvProfile);
         Config.Rules.Add(rule);
         SaveConfig();
 
-        Logger.Log(ActivityLevel.Success, "Asistente",
-            $"Creados perfiles '{workProfile.Name}', '{tvProfile.Name}' y regla automática para '{tvMonitor.FriendlyName}'.");
+        Logger.Log(ActivityLevel.Success, Lang.T("Asistente", "Wizard"),
+            Lang.T($"Creados perfiles '{workProfile.Name}', '{tvProfile.Name}' y regla automática para '{tvMonitor.FriendlyName}'.", $"Created profiles '{workProfile.Name}', '{tvProfile.Name}' and an automatic rule for '{tvMonitor.FriendlyName}'."));
 
         return (workProfile, tvProfile, rule);
     }
@@ -659,7 +579,7 @@ public sealed class AppController : IDisposable
 
     public async Task ForceEvaluateRulesNowAsync()
     {
-        Logger.Log(ActivityLevel.Info, "Motor de Reglas", "Comprobación manual de pantallas solicitada.");
+        Logger.Log(ActivityLevel.Info, Lang.T("Motor de Reglas", "Rule engine"), Lang.T("Comprobación manual de pantallas solicitada.", "Manual display check requested."));
         await RuleEngine.EvaluateHardwareChangeAsync(Config, _lifecycleCts.Token);
         await XInputCoordinator.PollAsync(Config, ShowXInputConfirmationPromptAsync, _lifecycleCts.Token);
         _dispatcher.TryEnqueue(() => RefreshDevices(includeModes: true));
@@ -742,7 +662,7 @@ public sealed class AppController : IDisposable
             }
             catch (Exception ex)
             {
-                Logger.Log(ActivityLevel.Error, "Modo Consola", $"No se pudo mostrar el aviso estilo consola: {ex.Message}");
+                Logger.Log(ActivityLevel.Error, Lang.T("Modo Consola", "Console mode"), Lang.T($"No se pudo mostrar el aviso estilo consola: {ex.Message}", $"Could not show the console-style notice: {ex.Message}"));
             }
         }
 
@@ -784,7 +704,7 @@ public sealed class AppController : IDisposable
         if (simulateOfflineWarning)
         {
             var offlineKnown = ProfileValidator.GetOfflineKnownMonitors(Config.KnownMonitors, CurrentMonitors);
-            string missingName = offlineKnown.FirstOrDefault()?.FriendlyName ?? "Secondary Display";
+            string missingName = offlineKnown.FirstOrDefault()?.FriendlyName ?? Lang.T("Pantalla secundaria", "Secondary display");
 
             ShowConsoleNotification(new ConsoleNotificationRequest(
                 ConsoleView: view,
@@ -938,7 +858,7 @@ public sealed class AppController : IDisposable
                 catch (Exception ex)
                 {
                     _activePromptWindow = null;
-                    Logger.Log(ActivityLevel.Error, "XInput", $"No se pudo mostrar el aviso flotante: {ex.Message}");
+                    Logger.Log(ActivityLevel.Error, "XInput", Lang.T($"No se pudo mostrar el aviso flotante: {ex.Message}", $"Could not show the floating prompt: {ex.Message}"));
                     tcs.TrySetResult(null);
                 }
             });
@@ -995,7 +915,7 @@ public sealed class AppController : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(ActivityLevel.Warning, "Control", $"Error transitorio en bucle de controles/consola: {ex.Message}");
+                    Logger.Log(ActivityLevel.Warning, Lang.T("Control", "Controller"), Lang.T($"Error transitorio en bucle de controles/consola: {ex.Message}", $"Temporary error in the controller/console loop: {ex.Message}"));
                 }
             }
         }
@@ -1043,9 +963,9 @@ public sealed class AppController : IDisposable
                 failedHotkeys = HostWindow.RegisterProfileHotkeys(Config.Profiles, fb);
                 if (HostWindow.IsQuickSwitchHotkeyRegistered)
                 {
-                    ConfigStore.Save(Config);
-                    Logger.Log(ActivityLevel.Info, "Atajos",
-                        $"Ctrl + Alt + M estaba en uso por otra app; selector rápido reasignado automáticamente a '{fb.DisplayText}'.");
+                    if (!ConfigStore.LastLoadFailed) ConfigStore.Save(Config);
+                    Logger.Log(ActivityLevel.Info, Lang.T("Atajos", "Shortcuts"),
+                        Lang.T($"Ctrl + Alt + M estaba en uso por otra app; selector rápido reasignado automáticamente a '{fb.DisplayText}'.", $"Ctrl + Alt + M was in use by another app; the quick switcher was reassigned to '{fb.DisplayText}'."));
                     break;
                 }
             }
@@ -1053,8 +973,8 @@ public sealed class AppController : IDisposable
 
         if (failedHotkeys.Count > 0)
         {
-            Logger.Log(ActivityLevel.Warning, "Atajos",
-                $"Algunos atajos no se pudieron registrar (en uso por otra app): {string.Join(", ", failedHotkeys)}.");
+            Logger.Log(ActivityLevel.Warning, Lang.T("Atajos", "Shortcuts"),
+                Lang.T($"Algunos atajos no se pudieron registrar (en uso por otra app): {string.Join(", ", failedHotkeys)}.", $"Some shortcuts could not be registered (in use by another app): {string.Join(", ", failedHotkeys)}."));
         }
     }
 
@@ -1098,7 +1018,7 @@ public sealed class AppController : IDisposable
             }
             catch (Exception ex)
             {
-                Logger.Log(ActivityLevel.Error, "Hardware", $"Error evaluando cambio de pantallas: {ex.Message}");
+                Logger.Log(ActivityLevel.Error, "Hardware", Lang.T($"Error evaluando cambio de pantallas: {ex.Message}", $"Error evaluating a display change: {ex.Message}"));
             }
         }, token);
     }
@@ -1126,7 +1046,7 @@ public sealed class AppController : IDisposable
                 }
                 catch (Exception ex)
                 {
-                    Logger.Log(ActivityLevel.Warning, "Motor de Reglas", $"Error transitorio en vigilancia periódica: {ex.Message}");
+                    Logger.Log(ActivityLevel.Warning, Lang.T("Motor de Reglas", "Rule engine"), Lang.T($"Error transitorio en vigilancia periódica: {ex.Message}", $"Temporary error in the periodic check: {ex.Message}"));
                 }
             }
         }

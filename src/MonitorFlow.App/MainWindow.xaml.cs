@@ -100,6 +100,11 @@ public sealed partial class MainWindow : Window
         ApplyNavigationLabels();
         UpdateHeaderStatus();
         NavigateToTag("monitors");
+
+        if (App.Controller.ConfigLoadWarning is { } warning)
+        {
+            ShowToast(InfoBarSeverity.Warning, warning.Message, warning.Title, staysOpen: true);
+        }
     }
 
     private void ApplyWindowTheme(bool isLight)
@@ -164,13 +169,13 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    public void ShowToast(InfoBarSeverity severity, string message, string? title = null)
+    public void ShowToast(InfoBarSeverity severity, string message, string? title = null, bool staysOpen = false)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
 
         if (!DispatcherQueue.HasThreadAccess)
         {
-            DispatcherQueue.TryEnqueue(() => ShowToast(severity, message, title));
+            DispatcherQueue.TryEnqueue(() => ShowToast(severity, message, title, staysOpen));
             return;
         }
 
@@ -308,7 +313,7 @@ public sealed partial class MainWindow : Window
         card.Child = shell;
 
         ToastHostPanel.Children.Add(card);
-        timer.Start();
+        if (!staysOpen) timer.Start();
     }
 
     public void HideToTray()

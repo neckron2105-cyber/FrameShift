@@ -59,7 +59,7 @@ public sealed class HdrService : IHdrService
     {
         if (!monitor.IsActive)
         {
-            return new OperationResult(false, $"No se puede cambiar HDR en '{monitor.FriendlyName}' porque está desconectado.");
+            return new OperationResult(false, Lang.T($"No se puede cambiar HDR en '{monitor.FriendlyName}' porque está desconectado.", $"Can't change HDR on '{monitor.FriendlyName}' because it is disconnected."));
         }
 
         var luid = new LUID { LowPart = monitor.AdapterLuidLow, HighPart = monitor.AdapterLuidHigh };
@@ -80,7 +80,7 @@ public sealed class HdrService : IHdrService
         int hr = DisplayConfigSetDeviceInfo(ref hdrPacket);
         if (hr == ERROR_SUCCESS)
         {
-            return new OperationResult(true, $"HDR {(enable ? "activado" : "desactivado")} en '{monitor.FriendlyName}'.");
+            return new OperationResult(true, Lang.T($"HDR {(enable ? "activado" : "desactivado")} en '{monitor.FriendlyName}'.", $"HDR turned {(enable ? "on" : "off")} on '{monitor.FriendlyName}'."));
         }
 
         // 2. Fallback to legacy API
@@ -99,9 +99,9 @@ public sealed class HdrService : IHdrService
         int legacyHr = DisplayConfigSetDeviceInfo(ref legacyPacket);
         if (legacyHr == ERROR_SUCCESS)
         {
-            return new OperationResult(true, $"HDR {(enable ? "activado" : "desactivado")} en '{monitor.FriendlyName}' (modo compatible).");
+            return new OperationResult(true, Lang.T($"HDR {(enable ? "activado" : "desactivado")} en '{monitor.FriendlyName}' (modo compatible).", $"HDR turned {(enable ? "on" : "off")} on '{monitor.FriendlyName}' (compatible mode)."));
         }
 
-        return new OperationResult(false, $"No se pudo cambiar HDR en '{monitor.FriendlyName}' (código {hr}/{legacyHr}; verifica si la pantalla soporta HDR).");
+        return new OperationResult(false, Lang.T($"No se pudo cambiar HDR en '{monitor.FriendlyName}' (código {hr}/{legacyHr}; verifica si la pantalla soporta HDR).", $"Could not change HDR on '{monitor.FriendlyName}' (code {hr}/{legacyHr}; check that the display supports HDR)."));
     }
 }

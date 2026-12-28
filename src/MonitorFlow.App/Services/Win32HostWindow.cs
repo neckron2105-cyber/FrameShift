@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MonitorFlow.Core;
 using MonitorFlow.Core.Models;
 
 namespace MonitorFlow.App.Services;
@@ -14,6 +15,7 @@ public sealed class Win32HostWindow : IDisposable
     private const int WM_DESTROY = 0x0002;
     private const int WM_DISPLAYCHANGE = 0x007E;
     private const int WM_DEVICECHANGE = 0x0219;
+    private const int WM_TIMER = 0x0113;
     private const int WM_HOTKEY = 0x0312;
     private const int WM_USER = 0x0400;
     private const int WM_TRAYICON = WM_USER + 101;
@@ -64,6 +66,11 @@ public sealed class Win32HostWindow : IDisposable
     private const int HOTKEY_ID_QUICK_SWITCH = 99;
     private const uint MOD_NOREPEAT = 0x4000;
 
+    private const nuint TRAY_RETRY_TIMER_ID = 1;
+    private const uint TRAY_RETRY_INTERVAL_MS = 2000;
+    private const int TRAY_RETRY_MAX_ATTEMPTS = 30;
+    internal const uint TrayIconId = 1;
+
     // GUID_DEVINTERFACE_MONITOR
     private static readonly Guid GuidDevinterfaceMonitor = new("E6F07B5F-EE97-4a90-B076-33F57BF4EAA7");
 
@@ -76,7 +83,11 @@ public sealed class Win32HostWindow : IDisposable
     private IntPtr _trayIconHandle;
     private bool _ownsTrayIconHandle;
     private uint _activateExistingMessage;
+    private uint _taskbarCreatedMessage;
     private bool _trayIconAdded;
+    private int _trayRetriesLeft;
+    private string _trayTip = Loc.T("Tray.TipActive");
+    private (string Title, string Message)? _pendingBalloon;
     private bool _disposed;
 
     private readonly Dictionary<int, string> _hotkeyIdToProfileId = [];
@@ -103,6 +114,7 @@ public sealed class Win32HostWindow : IDisposable
     {
         _wndProcDelegate = WndProc;
         _activateExistingMessage = RegisterWindowMessageW(ActivateExistingMessageName);
+        _taskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
         CreateHiddenWindow();
         RegisterMonitorDeviceNotifications();
         InitializeTrayIcon();
@@ -125,22 +137,27 @@ public sealed class Win32HostWindow : IDisposable
         _previousProfileName = previousProfileName;
         _pendingAudioName = pendingAudioName;
 
+        _trayTip = automationEnabled
+            ? Loc.T("Tray.TipActive")
+            : Loc.T("Tray.TipPaused");
+
         if (_trayIconAdded)
         {
-            string tip = automationEnabled
-                ? Loc.T("Tray.TipActive")
-                : Loc.T("Tray.TipPaused");
-
             var nid = CreateBaseNotifyIconData();
             nid.uFlags = NIF_TIP;
-            nid.szTip = tip;
+            nid.szTip = _trayTip;
             Shell_NotifyIconW(NIM_MODIFY, ref nid);
         }
     }
 
     public void ShowBalloonNotification(string title, string message)
     {
-        if (!_trayIconAdded || _hwnd == IntPtr.Zero) return;
+        if (_hwnd == IntPtr.Zero) return;
+        if (!_trayIconAdded)
+        {
+            _pendingBalloon = (title, message); // Shown as soon as the taskbar accepts the icon
+            return;
+        }
 
         var nid = CreateBaseNotifyIconData();
         nid.uFlags = NIF_INFO;
@@ -163,7 +180,7 @@ public sealed class Win32HostWindow : IDisposable
             }
             else
             {
-                failed.Add($"Selector rápido ({quickSwitchHotkey.DisplayText})");
+                failed.Add(Lang.T($"Selector rápido ({quickSwitchHotkey.DisplayText})", $"Quick switcher ({quickSwitchHotkey.DisplayText})"));
             }
         }
 
@@ -271,21 +288,68 @@ public sealed class Win32HostWindow : IDisposable
             _trayIconHandle = LoadIconW(IntPtr.Zero, new IntPtr(32512)); // IDI_APPLICATION
         }
 
+        AddTrayIconWithRetry();
+    }
+
+    /// <summary>
+    /// Añade el icono y, si la barra de tareas aún no está lista (inicio de sesión, Explorador reiniciándose),
+    /// lo reintenta durante un minuto. Después basta con el mensaje TaskbarCreated.
+    /// </summary>
+    internal void AddTrayIconWithRetry()
+    {
+        if (TryAddTrayIcon())
+        {
+            KillTimer(_hwnd, TRAY_RETRY_TIMER_ID);
+        }
+        else
+        {
+            ScheduleTrayRetry();
+        }
+    }
+
+    internal void ScheduleTrayRetry()
+    {
+        _trayRetriesLeft = TRAY_RETRY_MAX_ATTEMPTS;
+        SetTimer(_hwnd, TRAY_RETRY_TIMER_ID, TRAY_RETRY_INTERVAL_MS, IntPtr.Zero);
+    }
+
+    internal void RemoveTrayIcon()
+    {
+        if (!_trayIconAdded) return;
+        var nid = CreateBaseNotifyIconData();
+        Shell_NotifyIconW(NIM_DELETE, ref nid);
+        _trayIconAdded = false;
+    }
+
+    private bool TryAddTrayIcon()
+    {
         var nid = CreateBaseNotifyIconData();
         nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         nid.uCallbackMessage = WM_TRAYICON;
         nid.hIcon = _trayIconHandle;
-        nid.szTip = "FrameShift — Automatización activa";
+        nid.szTip = _trayTip;
 
-        _trayIconAdded = Shell_NotifyIconW(NIM_ADD, ref nid);
+        // NIM_ADD also fails when the icon already exists (TaskbarCreated is sent on DPI changes too,
+        // and a slow shell can add it after timing out); NIM_MODIFY tells both cases apart.
+        _trayIconAdded = Shell_NotifyIconW(NIM_ADD, ref nid) || Shell_NotifyIconW(NIM_MODIFY, ref nid);
+
+        if (_trayIconAdded && _pendingBalloon is { } balloon)
+        {
+            _pendingBalloon = null;
+            ShowBalloonNotification(balloon.Title, balloon.Message);
+        }
+        return _trayIconAdded;
     }
 
     private NOTIFYICONDATAW CreateBaseNotifyIconData() => new()
     {
         cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
         hWnd = _hwnd,
-        uID = 1
+        uID = TrayIconId
     };
+
+    internal IntPtr Handle => _hwnd;
+    internal bool IsTrayIconAdded => _trayIconAdded;
 
     private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
@@ -295,8 +359,22 @@ public sealed class Win32HostWindow : IDisposable
             return IntPtr.Zero;
         }
 
+        if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
+        {
+            // Explorer restarted and forgot every icon
+            AddTrayIconWithRetry();
+            return IntPtr.Zero;
+        }
+
         switch (msg)
         {
+            case WM_TIMER when (nuint)(nint)wParam == TRAY_RETRY_TIMER_ID:
+                if (TryAddTrayIcon() || --_trayRetriesLeft <= 0)
+                {
+                    KillTimer(_hwnd, TRAY_RETRY_TIMER_ID);
+                }
+                return IntPtr.Zero;
+
             case WM_DISPLAYCHANGE:
                 HardwareDisplayChanged?.Invoke(this, false);
                 break;
@@ -431,13 +509,9 @@ public sealed class Win32HostWindow : IDisposable
         _disposed = true;
 
         UnregisterAllHotkeys();
+        KillTimer(_hwnd, TRAY_RETRY_TIMER_ID);
 
-        if (_trayIconAdded)
-        {
-            var nid = CreateBaseNotifyIconData();
-            Shell_NotifyIconW(NIM_DELETE, ref nid);
-            _trayIconAdded = false;
-        }
+        RemoveTrayIcon();
 
         if (_trayIconHandle != IntPtr.Zero && _ownsTrayIconHandle)
         {
@@ -555,6 +629,13 @@ public sealed class Win32HostWindow : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    [DllImport("user32.dll")]
+    private static extern nuint SetTimer(IntPtr hWnd, nuint nIDEvent, uint uElapse, IntPtr lpTimerFunc);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool KillTimer(IntPtr hWnd, nuint uIDEvent);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     [return: MarshalAs(UnmanagedType.Bool)]

@@ -101,7 +101,7 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 ## Requirements
 
 - **OS:** Windows 11 (x64) — compatible with Windows 10 build 19041+ (24H2+ recommended for native HDR state APIs).
-- **For building from source:** [.NET 10 SDK (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows.
+- **For building from source:** [.NET 10 SDK (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows (`dotnet --list-sdks` must show a `10.0` version).
 
 ---
 
@@ -112,7 +112,7 @@ Because `FrameShift.exe` is an open-source build without a paid code-signing cer
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Run the unit test suite (59 tests)
+# 2. Run the unit test suite
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publish a clean self-contained portable folder into dist\ (Start-FrameShift.cmd + app\)
@@ -137,7 +137,8 @@ Then double-click **`dist\Start-FrameShift.cmd`** (or `Abrir-FrameShift.bat`).
 │   ├── MonitorFlow.Core/      # Display, HDR, Audio, Rules, Console Mode & XInput engine
 │   └── MonitorFlow.App/       # WinUI 3 UI, Hardware OSD, Tray Icon & Dialogs (outputs FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 59 xUnit tests covering rules, display matching, config & controllers
+│   ├── MonitorFlow.Core.Tests # xUnit tests covering rules, display matching, config & controllers
+│   └── Test-TrayLifecycle.ps1 # Opens the app to test the tray, banners and every page in both languages
 ├── docs/images/               # README screenshots
 └── .github/workflows/         # Automated CI build/test & self-contained GitHub Releases
 ```

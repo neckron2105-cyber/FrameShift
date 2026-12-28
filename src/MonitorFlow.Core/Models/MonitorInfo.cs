@@ -49,8 +49,8 @@ public sealed class MonitorInfo
         IsActive && Width > 0 && Height > 0
             ? $"{Width} × {Height} @ {Math.Round(RefreshRateHz)} Hz"
             : IsAvailable
-                ? "Conectado (Desactivado en Windows)"
-                : "Desconectado / Apagado";
+                ? Lang.T("Conectado (Desactivado en Windows)", "Connected (turned off in Windows)")
+                : Lang.T("Desconectado / Apagado", "Disconnected / off");
 
     public string EdidKey => $"{EdidManufactureId:X4}-{EdidProductCodeId:X4}";
 

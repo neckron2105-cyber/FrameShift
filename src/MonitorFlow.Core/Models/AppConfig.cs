@@ -115,7 +115,7 @@ public sealed class AppSettings
     /// <summary>
     /// Idioma de la interfaz (System, Spanish o English).
     /// </summary>
-    public AppLanguage Language { get; set; } = AppLanguage.Spanish;
+    public AppLanguage Language { get; set; } = AppLanguage.System;
 
     /// <summary>
     /// Atajo global de teclado para abrir el mismo selector flotante de perfiles que el control (ej. Ctrl + Alt + P).
@@ -156,7 +156,7 @@ public sealed class ActivityLogEntry
 {
     public DateTimeOffset Timestamp { get; init; } = DateTimeOffset.Now;
     public ActivityLevel Level { get; init; } = ActivityLevel.Info;
-    public string Category { get; init; } = "Sistema";
+    public string Category { get; init; } = Lang.T("Sistema", "System");
     public string Message { get; init; } = string.Empty;
 
     public string TimeText => Timestamp.ToString("HH:mm:ss");

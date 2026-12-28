@@ -18,9 +18,16 @@ public sealed class DisplayService : IDisplayService
 
     public IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true)
     {
+        TryGetMonitors(includeModes, out var monitors);
+        return monitors;
+    }
+
+    public bool TryGetMonitors(bool includeModes, out IReadOnlyList<MonitorInfo> monitors)
+    {
         if (!TryQueryDisplayConfig(QDC_ALL_PATHS, out var paths, out var modes))
         {
-            return [];
+            monitors = [];
+            return false;
         }
 
         // Group all paths by physical target (adapterId + targetId).
@@ -66,7 +73,7 @@ public sealed class DisplayService : IDisplayService
             {
                 friendly = targetName.HasValue
                     ? $"{DescribeOutputTechnology(targetName.Value.outputTechnology)} ({path.targetInfo.id})"
-                    : $"Pantalla {path.targetInfo.id}";
+                    : Lang.T($"Pantalla {path.targetInfo.id}", $"Display {path.targetInfo.id}");
             }
 
             string monitorId = !string.IsNullOrWhiteSpace(devicePath)
@@ -164,25 +171,26 @@ public sealed class DisplayService : IDisplayService
             result.Add(monitor);
         }
 
-        return result
+        monitors = result
             .OrderByDescending(m => m.IsPrimary)
             .ThenByDescending(m => m.IsActive)
             .ThenBy(m => m.PositionX)
             .ThenBy(m => m.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        return true;
     }
 
     public OperationResult ApplyDisplayConfiguration(IReadOnlyList<MonitorProfileEntry> entries)
     {
         if (!TryQueryDisplayConfig(QDC_ALL_PATHS, out var allPaths, out var allModes))
         {
-            return new OperationResult(false, "No se pudo consultar la configuración actual de pantallas de Windows.");
+            return new OperationResult(false, Lang.T("No se pudo consultar la configuración actual de pantallas de Windows.", "Could not read the current Windows display configuration."));
         }
 
         var currentMonitors = GetMonitors(includeModes: false);
         if (currentMonitors.Count == 0)
         {
-            return new OperationResult(false, "No se detectaron pantallas conectadas.");
+            return new OperationResult(false, Lang.T("No se detectaron pantallas conectadas.", "No connected displays were detected."));
         }
 
         // Determine desired state for every physically available monitor
@@ -212,7 +220,7 @@ public sealed class DisplayService : IDisplayService
         {
             return new OperationResult(
                 false,
-                "Operación cancelada por seguridad: la configuración dejaría 0 pantallas activas disponibles.");
+                Lang.T("Operación cancelada por seguridad: la configuración dejaría 0 pantallas activas disponibles.", "Cancelled for safety: this configuration would leave no active displays."));
         }
 
         // Choose which enabled monitor should be primary at (0, 0)
@@ -258,7 +266,7 @@ public sealed class DisplayService : IDisplayService
 
                 return new OperationResult(
                     true,
-                    $"Topología aplicada respetando resolución, Hz y HDR de Windows ({topologyPaths.Count} pantalla(s) activa(s)).");
+                    Lang.T($"Topología aplicada respetando resolución, Hz y HDR de Windows ({topologyPaths.Count} pantalla(s) activa(s)).", $"Layout applied, keeping the Windows resolution, Hz and HDR ({topologyPaths.Count} active display(s))."));
             }
 
             // Fallback when Windows has never saved this exact subset of monitors in its database yet:
@@ -274,7 +282,7 @@ public sealed class DisplayService : IDisplayService
 
                 return new OperationResult(
                     true,
-                    $"Topología aplicada preservando configuración de Windows ({orderedDesired.Count} pantalla(s) activa(s)).");
+                    Lang.T($"Topología aplicada preservando configuración de Windows ({orderedDesired.Count} pantalla(s) activa(s)).", $"Layout applied, keeping the Windows configuration ({orderedDesired.Count} active display(s))."));
             }
         }
 
@@ -649,8 +657,8 @@ public sealed class DisplayService : IDisplayService
         }
 
         return rc == ERROR_SUCCESS
-            ? new OperationResult(true, $"Configuración aplicada ({newPaths.Count} pantalla(s) activa(s)).")
-            : new OperationResult(false, $"Windows rechazó la configuración de pantallas (SetDisplayConfig error {rc}).");
+            ? new OperationResult(true, Lang.T($"Configuración aplicada ({newPaths.Count} pantalla(s) activa(s)).", $"Configuration applied ({newPaths.Count} active display(s))."))
+            : new OperationResult(false, Lang.T($"Windows rechazó la configuración de pantallas (SetDisplayConfig error {rc}).", $"Windows rejected the display configuration (SetDisplayConfig error {rc})."));
     }
 
     private static DISPLAYCONFIG_PATH_INFO PickPathForTarget(
@@ -686,7 +694,7 @@ public sealed class DisplayService : IDisplayService
     {
         if (!monitor.IsActive)
         {
-            return new OperationResult(false, $"No se puede ajustar escala en '{monitor.FriendlyName}' porque está inactivo.");
+            return new OperationResult(false, Lang.T($"No se puede ajustar escala en '{monitor.FriendlyName}' porque está inactivo.", $"Can't change scaling on '{monitor.FriendlyName}' because it is inactive."));
         }
 
         var luid = new LUID { LowPart = monitor.AdapterLuidLow, HighPart = monitor.AdapterLuidHigh };
@@ -705,7 +713,7 @@ public sealed class DisplayService : IDisplayService
         int getRc = DisplayConfigGetDeviceInfo(ref getPacket);
         if (getRc != ERROR_SUCCESS)
         {
-            return new OperationResult(false, $"No se pudo leer la escala DPI de '{monitor.FriendlyName}' (error {getRc}).");
+            return new OperationResult(false, Lang.T($"No se pudo leer la escala DPI de '{monitor.FriendlyName}' (error {getRc}).", $"Could not read the DPI scaling of '{monitor.FriendlyName}' (error {getRc})."));
         }
 
         int recommendedIndex = Math.Abs(getPacket.minScaleRel);
@@ -715,7 +723,7 @@ public sealed class DisplayService : IDisplayService
 
         if (desiredRel == getPacket.curScaleRel)
         {
-            return new OperationResult(true, $"La escala de '{monitor.FriendlyName}' ya está en {scalePercent}%.");
+            return new OperationResult(true, Lang.T($"La escala de '{monitor.FriendlyName}' ya está en {scalePercent}%.", $"'{monitor.FriendlyName}' scaling is already {scalePercent}%."));
         }
 
         var setPacket = new DISPLAYCONFIG_SOURCE_DPI_SCALE_SET
@@ -732,8 +740,8 @@ public sealed class DisplayService : IDisplayService
 
         int setRc = DisplayConfigSetDeviceInfo(ref setPacket);
         return setRc == ERROR_SUCCESS
-            ? new OperationResult(true, $"Escala de '{monitor.FriendlyName}' ajustada a {StandardDpiValues[Math.Clamp(recommendedIndex + desiredRel, 0, StandardDpiValues.Length - 1)]}%.")
-            : new OperationResult(false, $"No se pudo ajustar escala DPI en '{monitor.FriendlyName}' (error {setRc}).");
+            ? new OperationResult(true, Lang.T($"Escala de '{monitor.FriendlyName}' ajustada a {StandardDpiValues[Math.Clamp(recommendedIndex + desiredRel, 0, StandardDpiValues.Length - 1)]}%.", $"'{monitor.FriendlyName}' scaling set to {StandardDpiValues[Math.Clamp(recommendedIndex + desiredRel, 0, StandardDpiValues.Length - 1)]}%."))
+            : new OperationResult(false, Lang.T($"No se pudo ajustar escala DPI en '{monitor.FriendlyName}' (error {setRc}).", $"Could not set DPI scaling on '{monitor.FriendlyName}' (error {setRc})."));
     }
 
     public DisplayProfile CaptureCurrentProfile(
@@ -747,8 +755,8 @@ public sealed class DisplayService : IDisplayService
         {
             Name = name,
             Description = includeModeAndHdrOverrides
-                ? $"Capturado con resolución/Hz/HDR el {DateTime.Now:dd/MM/yyyy HH:mm}"
-                : $"Capturado respetando resolución/Hz/HDR de Windows el {DateTime.Now:dd/MM/yyyy HH:mm}",
+                ? Lang.T($"Capturado con resolución/Hz/HDR el {DateTime.Now:dd/MM/yyyy HH:mm}", $"Captured with resolution/Hz/HDR on {DateTime.Now:yyyy-MM-dd HH:mm}")
+                : Lang.T($"Capturado respetando resolución/Hz/HDR de Windows el {DateTime.Now:dd/MM/yyyy HH:mm}", $"Captured keeping the Windows resolution/Hz/HDR on {DateTime.Now:yyyy-MM-dd HH:mm}"),
             DefaultAudioDeviceId = currentAudioId,
             DefaultAudioDeviceName = currentAudioName
         };

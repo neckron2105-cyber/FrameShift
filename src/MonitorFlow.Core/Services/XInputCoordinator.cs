@@ -108,7 +108,7 @@ public sealed class XInputCoordinator
         if (count > 0)
         {
             _logger.Log(ActivityLevel.Info, "XInput",
-                $"Se detectaron {count} control(es) conectados al inicio.");
+                Lang.T($"Se detectaron {count} control(es) conectados al inicio.", $"{count} controller(s) connected at startup."));
         }
     }
 
@@ -249,7 +249,7 @@ public sealed class XInputCoordinator
             {
                 foreach (var ctrl in newlyConnectedControllers)
                 {
-                    _logger.Log(ActivityLevel.Info, "Control", $"{ctrl.DisplayName} conectado.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"), Lang.T($"{ctrl.DisplayName} conectado.", $"{ctrl.DisplayName} connected."));
                 }
             }
             else if (newlyConnectedSlots.Count > 0)
@@ -257,8 +257,8 @@ public sealed class XInputCoordinator
                 foreach (int slot in newlyConnectedSlots)
                 {
                     var style = _xInputService.GetControllerStyle(slot);
-                    string label = style == ControllerGlyphStyle.PlayStation ? "Control PlayStation" : $"Control XInput #{slot + 1}";
-                    _logger.Log(ActivityLevel.Info, "Control", $"{label} conectado.");
+                    string label = style == ControllerGlyphStyle.PlayStation ? Lang.T("Control PlayStation", "PlayStation controller") : Lang.T($"Control XInput #{slot + 1}", $"XInput controller #{slot + 1}");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"), Lang.T($"{label} conectado.", $"{label} connected."));
                 }
             }
 
@@ -266,14 +266,14 @@ public sealed class XInputCoordinator
             {
                 foreach (var ctrl in newlyDisconnectedControllers)
                 {
-                    _logger.Log(ActivityLevel.Info, "Control", $"{ctrl.DisplayName} desconectado.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"), Lang.T($"{ctrl.DisplayName} desconectado.", $"{ctrl.DisplayName} disconnected."));
                 }
             }
             else if (newlyDisconnectedSlots.Count > 0)
             {
                 foreach (int slot in newlyDisconnectedSlots)
                 {
-                    _logger.Log(ActivityLevel.Info, "Control", $"Control desconectado (puerto {slot + 1}).");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"), Lang.T($"Control desconectado (puerto {slot + 1}).", $"Controller disconnected (port {slot + 1})."));
                 }
             }
 
@@ -310,7 +310,7 @@ public sealed class XInputCoordinator
                 var targetProfile = config.Profiles.FirstOrDefault(p => p.Id == targetProfileId);
                 if (targetProfile is null)
                 {
-                    _logger.Log(ActivityLevel.Warning, "XInput", "El disparador de control no tiene un perfil destino válido.");
+                    _logger.Log(ActivityLevel.Warning, "XInput", Lang.T("El disparador de control no tiene un perfil destino válido.", "The controller trigger has no valid target profile."));
                     return false;
                 }
 
@@ -325,8 +325,8 @@ public sealed class XInputCoordinator
                     ? assignment.ControllerName
                     : connectedDevice?.DisplayName
                       ?? (glyphStyle == ControllerGlyphStyle.PlayStation
-                          ? "Control PlayStation"
-                          : $"Control XInput #{triggerSlot + 1}");
+                          ? Lang.T("Control PlayStation", "PlayStation controller")
+                          : Lang.T($"Control XInput #{triggerSlot + 1}", $"XInput controller #{triggerSlot + 1}"));
 
                 // Multi-controller conflict guard: if a first controller already applied profile X and is still connected,
                 // do NOT override it with profile Y when a second controller connects — keep X and emit a notice!
@@ -339,8 +339,8 @@ public sealed class XInputCoordinator
                         .FirstOrDefault(p => string.Equals(p.Id, _lastAppliedXInputProfileId, StringComparison.OrdinalIgnoreCase))
                         ?.Name ?? _lastAppliedXInputProfileId;
 
-                    _logger.Log(ActivityLevel.Info, "Control",
-                        $"'{controllerLabel}' conectado (perfil '{targetProfile.Name}'), pero se mantiene '{activeProfileName}' activo del primer control.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"),
+                        Lang.T($"'{controllerLabel}' conectado (perfil '{targetProfile.Name}'), pero se mantiene '{activeProfileName}' activo del primer control.", $"'{controllerLabel}' connected (profile '{targetProfile.Name}'), but the first controller's '{activeProfileName}' stays active."));
 
                     SecondaryControllerProfileIgnored?.Invoke(
                         this,
@@ -357,18 +357,18 @@ public sealed class XInputCoordinator
                     var liveMonitors = _displayService.GetMonitors(includeModes: false);
                     if (!ProfileValidator.AreAllEnabledMonitorsAvailable(targetProfile, liveMonitors))
                     {
-                        _logger.Log(ActivityLevel.Info, "Control",
-                            $"Cambio automático omitido para '{controllerLabel}': el perfil '{targetProfile.Name}' tiene una pantalla apagada o desconectada.");
+                        _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"),
+                            Lang.T($"Cambio automático omitido para '{controllerLabel}': el perfil '{targetProfile.Name}' tiene una pantalla apagada o desconectada.", $"Automatic switch skipped for '{controllerLabel}': profile '{targetProfile.Name}' has a display that is off or disconnected."));
                         return false;
                     }
                 }
 
                 if (assignment is not null)
                 {
-                    _logger.Log(ActivityLevel.Info, "Control",
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"),
                         assignment.AutoSwitchWithoutPrompt
-                            ? $"Perfil individual automático ({AutoSwitchCancelCountdownSeconds}s para cancelar): '{controllerLabel}' → '{targetProfile.Name}'."
-                            : $"Perfil individual detectado: '{controllerLabel}' → '{targetProfile.Name}'.");
+                            ? Lang.T($"Perfil individual automático ({AutoSwitchCancelCountdownSeconds}s para cancelar): '{controllerLabel}' → '{targetProfile.Name}'.", $"Automatic controller profile ({AutoSwitchCancelCountdownSeconds}s to cancel): '{controllerLabel}' → '{targetProfile.Name}'.")
+                            : Lang.T($"Perfil individual detectado: '{controllerLabel}' → '{targetProfile.Name}'.", $"Controller profile detected: '{controllerLabel}' → '{targetProfile.Name}'."));
                 }
 
                 return await ExecutePromptAndApplyAsync(
@@ -376,7 +376,7 @@ public sealed class XInputCoordinator
                     triggerSlot,
                     targetProfile,
                     askConfirmation: true,
-                    customHeader: $"{controllerLabel} conectado",
+                    customHeader: Lang.T($"{controllerLabel} conectado", $"{controllerLabel} connected"),
                     promptUserAsync,
                     ct,
                     overrideGlyphStyle: glyphStyle,
@@ -415,8 +415,8 @@ public sealed class XInputCoordinator
                     _switchedByXInput = false;
                     _lastAppliedXInputProfileId = null;
                     _activeSessionAssignmentId = null;
-                    _logger.Log(ActivityLevel.Info, "Control",
-                        "Controles desconectados; se mantiene el perfil actual elegido manualmente.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"),
+                        Lang.T("Controles desconectados; se mantiene el perfil actual elegido manualmente.", "Controllers disconnected; keeping the profile you chose manually."));
                     return false;
                 }
 
@@ -432,9 +432,9 @@ public sealed class XInputCoordinator
                 if (trigger.ProtectRevertInGames && (inFullscreenGame || inConsoleView))
                 {
                     string reason = inFullscreenGame
-                        ? "Control desconectado durante un juego (posible descarga): perfil de pantalla mantenido por seguridad."
-                        : "Control desconectado en vista consola: perfil de pantalla mantenido por seguridad.";
-                    _logger.Log(ActivityLevel.Warning, "Control", reason);
+                        ? Lang.T("Control desconectado durante un juego (posible descarga): perfil de pantalla mantenido por seguridad.", "Controller disconnected during a game (battery may be empty): display profile kept for safety.")
+                        : Lang.T("Control desconectado en vista consola: perfil de pantalla mantenido por seguridad.", "Controller disconnected in console view: display profile kept for safety.");
+                    _logger.Log(ActivityLevel.Warning, Lang.T("Control", "Controller"), reason);
                     RevertBlockedDuringGame?.Invoke(this, reason);
                     return false;
                 }
@@ -451,13 +451,13 @@ public sealed class XInputCoordinator
                 }
 
                 _logger.Log(ActivityLevel.Info, "XInput",
-                    $"Controles desconectados → restaurando '{revertProfile.Name}'.");
+                    Lang.T($"Controles desconectados → restaurando '{revertProfile.Name}'.", $"Controllers disconnected → restoring '{revertProfile.Name}'."));
                 var revertRes = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
                 if (!revertRes.Success)
                 {
                     // Preserve ownership and recovery snapshot when revert fails (e.g. target display offline).
                     _logger.Log(ActivityLevel.Warning, "XInput",
-                        $"No se pudo restaurar '{revertProfile.Name}' al desconectar los controles: {revertRes.Message}");
+                        Lang.T($"No se pudo restaurar '{revertProfile.Name}' al desconectar los controles: {revertRes.Message}", $"Could not restore '{revertProfile.Name}' when the controllers disconnected: {revertRes.Message}"));
                     return false;
                 }
 
@@ -602,7 +602,7 @@ public sealed class XInputCoordinator
             }
 
             _logger.Log(ActivityLevel.Info, "XInput",
-                $"{shortcutLabel} detectado → ofreciendo cambiar a '{nextProfile.Name}'.");
+                Lang.T($"{shortcutLabel} detectado → ofreciendo cambiar a '{nextProfile.Name}'.", $"{shortcutLabel} detected → offering to switch to '{nextProfile.Name}'."));
 
             int slot = _connectedSlots.OrderBy(s => s).FirstOrDefault();
             return await ExecutePromptAndApplyAsync(
@@ -948,7 +948,7 @@ public sealed class XInputCoordinator
         if (chosenProfile is null)
         {
             _logger.Log(ActivityLevel.Info, "XInput",
-                $"Cambio de perfil cancelado por el usuario.");
+                Lang.T($"Cambio de perfil cancelado por el usuario.", "Profile switch cancelled by the user."));
             return false;
         }
 
@@ -960,15 +960,15 @@ public sealed class XInputCoordinator
             _connectedSlots = _xInputService.GetConnectedSlots().ToHashSet();
             _connectedControllers = _xInputService.GetConnectedControllers()
                 .ToDictionary(c => c.DeviceId, c => c, StringComparer.OrdinalIgnoreCase);
-            _logger.Log(ActivityLevel.Info, "Control",
-                "Cambio automático cancelado: el control que inició la cuenta regresiva se desconectó.");
+            _logger.Log(ActivityLevel.Info, Lang.T("Control", "Controller"),
+                Lang.T("Cambio automático cancelado: el control que inició la cuenta regresiva se desconectó.", "Automatic switch cancelled: the controller that started the countdown disconnected."));
             return false;
         }
 
         var currentAudio = _audioService.GetDefaultPlaybackDevice();
         _previousProfileId = _profileApplier.ActiveProfileId;
         _previousCapturedSnapshot = _displayService.CaptureCurrentProfile(
-            "Estado previo (XInput)",
+            Lang.T("Estado previo (XInput)", "Previous state (XInput)"),
             currentAudio?.Id,
             currentAudio?.Name,
             includeModeAndHdrOverrides: false);

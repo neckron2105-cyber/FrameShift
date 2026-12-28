@@ -2,7 +2,7 @@
 
 All notable changes to **FrameShift** will be documented in this file.
 
-## [1.0.5] - Unreleased
+## [1.0.5] - 2026-12-28
 
 ### Bug Fixes & Reliability
 - **Brief display dropouts no longer trigger power-on rules:** A display that disappears and comes back within 10 seconds is treated as the same connection, and a failed Windows display query keeps the last known state.
@@ -13,9 +13,9 @@ All notable changes to **FrameShift** will be documented in this file.
 - **Game Bar (`Win + G`) no longer counts as console mode:** Opening it keeps the current state.
 - **Rotated displays stay rotated** after editing and saving their profile.
 - **Steam Big Picture is detected when Steam is not in English:** FrameShift now recognizes translated window titles that keep "Big Picture", such as "Modo Big Picture de Steam".
-- **The controller selector no longer takes focus from Steam or the game,** so the controller keeps working while it is open. Mouse clicks still work.
+- **The controller selector no longer takes focus from Steam or the game,** so the controller keeps working while it is open. Mouse clicks still work. With only PlayStation controllers connected it still takes focus, because Windows may not read them otherwise.
 - **The selector and console banners open on the monitor in use** when you have several.
-- **Turning the controller off always takes you back to where you started,** even if you changed profiles with the controller in between. Before, returning to the desk with the shortcut and then turning the controller off brought the TV back.
+- **Turning the controller off always takes you back to where you started** when restoring is on, even if you changed profiles with the controller in between. Before, returning to the desk with the shortcut and then turning the controller off brought the TV back.
 - **Short controller dropouts no longer move the displays or ask again:** The same controller has 10 seconds to come back. Holding Home to turn it off still goes back at once.
 - **The way back is no longer lost.** If the controller turns off during a game or in Big Picture, the displays go back about 10 seconds after both are closed. If the desk monitor is asleep, FrameShift waits for it.
 - **Each controller keeps its profile when Windows changes its ID,** for example on another USB port, and is asked about only once when Windows takes a moment to identify it.

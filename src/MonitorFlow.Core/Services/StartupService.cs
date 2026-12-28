@@ -85,6 +85,39 @@ public sealed class StartupService : IStartupService
         }
     }
 
+    /// <summary>Quita el inicio con Windows solo si abre la copia indicada: otra copia portátil puede estar usando la misma entrada.</summary>
+    public void RemoveEntriesOf(string executablePath)
+    {
+        if (Starts(GetScheduledTaskCommand(TaskName), executablePath)) DeleteScheduledTask(TaskName);
+        if (Starts(GetRegistryRun(AppValueName), executablePath)) DeleteRegistryRun(AppValueName);
+    }
+
+    /// <summary>El comando puede llevar comillas y argumentos, como los de la clave Run.</summary>
+    public static bool Starts(string? command, string executablePath)
+    {
+        if (string.IsNullOrWhiteSpace(command)) return false;
+
+        string text = command.Trim();
+        string path = text.StartsWith('"') ? text[1..].Split('"')[0] : text;
+        return string.Equals(path, executablePath, StringComparison.OrdinalIgnoreCase) ||
+               path.StartsWith(executablePath + " ", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string? GetScheduledTaskCommand(string taskName)
+    {
+        try
+        {
+            // schtasks writes the path in the console code page, which breaks user names with accents
+            dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", throwOnError: true)!)!;
+            service.Connect();
+            return service.GetFolder("\\").GetTask(taskName).Definition.Actions[1].Path as string;
+        }
+        catch
+        {
+            return null; // No task, or the Task Scheduler is unavailable
+        }
+    }
+
     private static string PrepareFastLocalExecutable(string executablePath)
     {
         if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
@@ -258,16 +291,18 @@ public sealed class StartupService : IStartupService
         return proc.HasExited ? proc.ExitCode : -1;
     }
 
-    private static bool IsRegistryRunPresent(string valueName)
+    private static bool IsRegistryRunPresent(string valueName) => !string.IsNullOrWhiteSpace(GetRegistryRun(valueName));
+
+    private static string? GetRegistryRun(string valueName)
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
-            return key?.GetValue(valueName) is string val && !string.IsNullOrWhiteSpace(val);
+            return key?.GetValue(valueName) as string;
         }
         catch
         {
-            return false;
+            return null;
         }
     }
 

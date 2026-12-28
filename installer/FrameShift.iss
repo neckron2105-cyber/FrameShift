@@ -38,6 +38,7 @@ WizardStyle=modern
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; Closes only the copy being updated. Don't use taskkill: it also closes portable copies and can look suspicious to antivirus software.
 CloseApplications=force
 CloseApplicationsFilter=FrameShift.exe
 
@@ -60,59 +61,6 @@ Name: "{autodesktop}\FrameShift"; Filename: "{app}\FrameShift.exe"; Tasks: deskt
 [Run]
 Filename: "{app}\FrameShift.exe"; Description: "{cm:LaunchProgram,FrameShift}"; Flags: nowait postinstall skipifsilent
 
-[Code]
-procedure StopRunningFrameShift();
-var
-  ResultCode: Integer;
-begin
-  // FrameShift minimizes to the system tray on WM_CLOSE, so terminate running instances cleanly
-  // before overwriting binaries during install/upgrade or removing files during uninstall.
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM FrameShift.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Sleep(400);
-end;
-
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-begin
-  StopRunningFrameShift();
-  Result := '';
-end;
-
-function InitializeUninstall(): Boolean;
-begin
-  StopRunningFrameShift();
-  Result := True;
-end;
-
-function PointsToThisInstall(const Command: String): Boolean;
-begin
-  Result := Pos(Lowercase(AddBackslash(ExpandConstant('{app}'))), Lowercase(Command)) > 0;
-end;
-
-// FrameShift registers its own logon startup at runtime (scheduled task, or the Run key as a fallback).
-// Remove it only if it starts this copy: a portable FrameShift may be using the same entry.
-procedure RemoveStartupEntries();
-var
-  Service, Folder, Task: Variant;
-  RunCommand: String;
-begin
-  try
-    Service := CreateOleObject('Schedule.Service');
-    Service.Connect();
-    Folder := Service.GetFolder('\');
-    Task := Folder.GetTask('FrameShift');
-    if PointsToThisInstall(Task.Definition.Actions.Item(1).Path) then
-      Folder.DeleteTask('FrameShift', 0);
-  except
-    Log('No startup task removed: ' + GetExceptionMessage);
-  end;
-
-  if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FrameShift', RunCommand) then
-    if PointsToThisInstall(RunCommand) then
-      RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FrameShift');
-end;
-
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usUninstall then
-    RemoveStartupEntries();
-end;
+[UninstallRun]
+; Closes this copy if it is open and removes its Windows startup entry
+Filename: "{app}\FrameShift.exe"; Parameters: "--uninstall-cleanup"; RunOnceId: "Cleanup"

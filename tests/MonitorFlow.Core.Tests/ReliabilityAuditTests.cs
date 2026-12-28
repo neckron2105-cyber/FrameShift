@@ -95,6 +95,17 @@ public sealed class ReliabilityAuditTests : IDisposable
         Assert.Contains("Reciente", File.ReadAllText(Assert.Single(Directory.GetFiles(_dir, "config.json.corrupt-*.bak"))));
     }
 
+    [Theory]
+    [InlineData(@"C:\Users\José\Programs\FrameShift\FrameShift.exe", true)]
+    [InlineData(@"""c:\users\josé\programs\frameshift\FRAMESHIFT.EXE"" --minimized", true)]
+    [InlineData(@"C:\Users\José\Programs\FrameShift\FrameShift.exe --minimized", true)]
+    [InlineData(@"D:\Portable\FrameShift\app\FrameShift.exe", false)]
+    [InlineData(@"C:\Users\José\Programs\FrameShift\FrameShift.exe.old", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void UninstallRemovesOnlyTheStartupEntryOfItsOwnCopy(string? command, bool expected) =>
+        Assert.Equal(expected, StartupService.Starts(command, @"C:\Users\José\Programs\FrameShift\FrameShift.exe"));
+
     [Fact]
     public void ConfigLockedForAnInstant_LoadsNormally()
     {

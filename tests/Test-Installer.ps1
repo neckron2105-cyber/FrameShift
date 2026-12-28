@@ -1,4 +1,4 @@
-# Installs FrameShift, turns on its startup entry, uninstalls it and checks nothing keeps pointing to it.
+# Installs FrameShift, updates it while it is open, uninstalls it and checks nothing keeps pointing to it.
 # CI only: it uses the real app id, so on a personal computer it would uninstall the user's own FrameShift.
 [CmdletBinding()]
 param([Parameter(Mandatory)][string]$SetupPath)
@@ -19,6 +19,12 @@ function Set-StartupTask([string]$Command) {
 }
 function Test-StartupTask { [bool](Get-ScheduledTask -TaskName 'FrameShift' -ErrorAction SilentlyContinue) }
 function Test-RunValue { [bool](Get-ItemProperty -Path $runKey -Name 'FrameShift' -ErrorAction SilentlyContinue) }
+function Start-FrameShift([string]$Path) {
+    $process = Start-Process -FilePath $Path -ArgumentList '--minimized' -PassThru
+    Start-Sleep -Seconds 6
+    if ($process.HasExited) { throw "$Path closed by itself (code $($process.ExitCode))." }
+    $process
+}
 function Uninstall-App {
     Invoke-Setup (Join-Path $appDir 'unins000.exe')
     # The uninstaller finishes from a temporary copy of itself
@@ -26,22 +32,38 @@ function Uninstall-App {
     if (Test-Path -LiteralPath $exe) { throw 'FrameShift.exe is still there after uninstalling.' }
 }
 
-# 1. Startup entries of the installed copy go away with it
 Invoke-Setup $SetupPath
 if (!(Test-Path -LiteralPath $exe)) { throw 'FrameShift.exe was not installed.' }
 if (!(Test-Path "$appDir\Microsoft.UI.Xaml\Assets\NoiseAsset*.png")) { throw 'The background of drop-down lists and tooltips was not installed.' }
+
+# 1. Updating closes the open copy. Windows forces it after 30 seconds, so a shorter time means it closed by itself
+$open = Start-FrameShift $exe
+$clock = [Diagnostics.Stopwatch]::StartNew()
+Invoke-Setup $SetupPath
+if (!$open.HasExited) { throw 'The installer left the old copy open.' }
+if ($clock.Elapsed.TotalSeconds -gt 25) { throw "Updating an open FrameShift took $([int]$clock.Elapsed.TotalSeconds) seconds." }
+Write-Output "Updated an open copy in $([int]$clock.Elapsed.TotalSeconds) seconds."
+
+# 2. Uninstalling closes the open copy and removes its startup entries
+$open = Start-FrameShift $exe
 Set-StartupTask $exe
 if (!(Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
 Set-ItemProperty -Path $runKey -Name 'FrameShift' -Value "`"$exe`" --minimized"
 Uninstall-App
+if (!$open.HasExited) { throw 'The uninstaller left FrameShift open.' }
 if (Test-StartupTask) { throw 'The startup task survived the uninstall.' }
 if (Test-RunValue) { throw 'The Run entry survived the uninstall.' }
 
-# 2. The entry of a portable copy is left alone
+# 3. A portable copy is left alone: it stays open and keeps its startup entry
 Invoke-Setup $SetupPath
-Set-StartupTask 'C:\Portable\FrameShift\app\FrameShift.exe'
+$portableDir = Join-Path $env:RUNNER_TEMP 'FrameShift-portable'
+Copy-Item -LiteralPath $appDir -Destination $portableDir -Recurse
+$portable = Start-FrameShift (Join-Path $portableDir 'FrameShift.exe')
+Set-StartupTask (Join-Path $portableDir 'FrameShift.exe')
 Uninstall-App
+if ($portable.HasExited) { throw 'The uninstaller closed a portable copy.' }
 if (!(Test-StartupTask)) { throw 'The uninstaller removed the startup task of a portable copy.' }
+$portable.Kill()
 Unregister-ScheduledTask -TaskName 'FrameShift' -Confirm:$false
 
-Write-Output 'PASS: install, uninstall, startup entries removed, portable startup kept.'
+Write-Output 'PASS: install, update and uninstall with FrameShift open, startup entries removed, portable copy left alone.'

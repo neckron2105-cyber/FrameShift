@@ -9,7 +9,7 @@ All notable changes to **FrameShift** will be documented in this file.
 - **Settings survive a damaged file:** If `config.json` can't be read, FrameShift loads the latest backup, keeps the original file and tells you.
 - **Closing apps with a profile no longer blocks:** All apps close at the same time with one shared 3-second limit, and the result says which ones are still open.
 - **Tray icon recovery:** The icon comes back after Explorer restarts, and is retried when the taskbar isn't ready at logon.
-- **Clean uninstall:** The uninstaller also removes the startup entry of the copy it uninstalls.
+- **Clean updates and uninstall:** The installer can close FrameShift for you, and the uninstaller closes it and removes its startup entry. Portable copies are left alone.
 - **Game Bar (`Win + G`) no longer counts as console mode:** Opening it keeps the current state.
 - **Rotated displays stay rotated** after editing and saving their profile.
 - **Steam Big Picture is detected when Steam is not in English:** FrameShift now recognizes translated window titles that keep "Big Picture", such as "Modo Big Picture de Steam".

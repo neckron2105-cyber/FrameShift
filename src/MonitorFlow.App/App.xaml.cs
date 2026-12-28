@@ -49,6 +49,13 @@ public partial class App : Application
         Controller = CreateTrayTestController(dispatcher);
         dispatcher.TryEnqueue(RunTrayTest);
 #else
+        if (Environment.GetCommandLineArgs().Contains(UninstallCleanup.Argument, StringComparer.OrdinalIgnoreCase))
+        {
+            UninstallCleanup.Run(Environment.ProcessPath!);
+            Exit();
+            return;
+        }
+
         bool createdNew;
         _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out createdNew);
         if (!createdNew)

@@ -13,6 +13,7 @@ namespace MonitorFlow.App.Services;
 public sealed class Win32HostWindow : IDisposable
 {
     private const int WM_DESTROY = 0x0002;
+    private const int WM_ENDSESSION = 0x0016;
     private const int WM_DISPLAYCHANGE = 0x007E;
     private const int WM_DEVICECHANGE = 0x0219;
     private const int WM_TIMER = 0x0113;
@@ -56,6 +57,8 @@ public sealed class Win32HostWindow : IDisposable
     private const uint LR_DEFAULTSIZE = 0x00000040;
 
     public const string ActivateExistingMessageName = "FrameShift_ActivateExistingWindow_v1";
+    public const string ExitInstanceMessageName = "FrameShift_ExitInstance_v1";
+    private const long ENDSESSION_CLOSEAPP = 0x1;
 
     private const int CMD_OPEN_WINDOW = 1001;
     private const int CMD_TOGGLE_AUTOMATION = 1002;
@@ -83,6 +86,7 @@ public sealed class Win32HostWindow : IDisposable
     private IntPtr _trayIconHandle;
     private bool _ownsTrayIconHandle;
     private uint _activateExistingMessage;
+    private uint _exitInstanceMessage;
     private uint _taskbarCreatedMessage;
     private bool _trayIconAdded;
     private int _trayRetriesLeft;
@@ -114,6 +118,7 @@ public sealed class Win32HostWindow : IDisposable
     {
         _wndProcDelegate = WndProc;
         _activateExistingMessage = RegisterWindowMessageW(ActivateExistingMessageName);
+        _exitInstanceMessage = RegisterWindowMessageW(ExitInstanceMessageName);
         _taskbarCreatedMessage = RegisterWindowMessageW("TaskbarCreated");
         CreateHiddenWindow();
         RegisterMonitorDeviceNotifications();
@@ -359,6 +364,12 @@ public sealed class Win32HostWindow : IDisposable
             return IntPtr.Zero;
         }
 
+        if (_exitInstanceMessage != 0 && msg == _exitInstanceMessage && wParam == Environment.ProcessId)
+        {
+            TrayExitRequested?.Invoke(this, EventArgs.Empty);
+            return IntPtr.Zero;
+        }
+
         if (_taskbarCreatedMessage != 0 && msg == _taskbarCreatedMessage)
         {
             // Explorer restarted and forgot every icon
@@ -410,6 +421,11 @@ public sealed class Win32HostWindow : IDisposable
                     ShowTrayContextMenu();
                 }
                 break;
+
+            case WM_ENDSESSION when wParam != IntPtr.Zero && (lParam.ToInt64() & ENDSESSION_CLOSEAPP) != 0:
+                // The installer is about to replace the files (Restart Manager). Without this it waits 30 seconds.
+                TrayExitRequested?.Invoke(this, EventArgs.Empty);
+                return IntPtr.Zero;
 
             case WM_DESTROY:
                 break;

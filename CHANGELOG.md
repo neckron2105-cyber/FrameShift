@@ -23,6 +23,7 @@ All notable changes to **FrameShift** will be documented in this file.
 - **Connecting a controller no longer interrupts a fullscreen game or replaces the console mode profile.**
 - **Launching a game from the Xbox app no longer ends console mode.**
 - **Display changes that Windows rejects for a moment are retried,** and TV or receiver audio that wakes up late is selected by itself for up to 5 minutes.
+- **Drop-down lists and tooltips are readable again:** The installer and portable ZIP were missing their background, so the text underneath showed through.
 
 ### UX Improvements
 - **Change profiles with the D-Pad:** `←` / `→` switch profiles in the controller selector, alongside `LB + RB + View`. Works with Xbox and PlayStation controllers. On Xbox controllers the left stick works too.

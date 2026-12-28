@@ -29,6 +29,7 @@ function Uninstall-App {
 # 1. Startup entries of the installed copy go away with it
 Invoke-Setup $SetupPath
 if (!(Test-Path -LiteralPath $exe)) { throw 'FrameShift.exe was not installed.' }
+if (!(Test-Path "$appDir\Microsoft.UI.Xaml\Assets\NoiseAsset*.png")) { throw 'The background of drop-down lists and tooltips was not installed.' }
 Set-StartupTask $exe
 if (!(Test-Path $runKey)) { New-Item -Path $runKey | Out-Null }
 Set-ItemProperty -Path $runKey -Name 'FrameShift' -Value "`"$exe`" --minimized"

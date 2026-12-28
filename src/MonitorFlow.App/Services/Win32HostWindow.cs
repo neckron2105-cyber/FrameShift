@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using MonitorFlow.Core;
 using MonitorFlow.Core.Models;
 
 namespace MonitorFlow.App.Services;
@@ -179,7 +180,7 @@ public sealed class Win32HostWindow : IDisposable
             }
             else
             {
-                failed.Add($"Selector rápido ({quickSwitchHotkey.DisplayText})");
+                failed.Add(Lang.T($"Selector rápido ({quickSwitchHotkey.DisplayText})", $"Quick switcher ({quickSwitchHotkey.DisplayText})"));
             }
         }
 

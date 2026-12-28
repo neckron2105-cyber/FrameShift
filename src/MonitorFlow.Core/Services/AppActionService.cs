@@ -12,7 +12,7 @@ public sealed class AppActionService : IAppActionService
         var enabledActions = actions.Where(a => a is not null && a.Enabled).ToList();
         if (enabledActions.Count == 0)
         {
-            return Task.FromResult(new OperationResult(true, "Sin aplicaciones habilitadas por abrir."));
+            return Task.FromResult(new OperationResult(true, Lang.T("Sin aplicaciones habilitadas por abrir.", "No enabled apps to open.")));
         }
 
         var launched = new List<string>();
@@ -61,11 +61,11 @@ public sealed class AppActionService : IAppActionService
 
         if (errors.Count > 0)
         {
-            return Task.FromResult(new OperationResult(false, $"Errores al abrir apps: {string.Join("; ", errors)}"));
+            return Task.FromResult(new OperationResult(false, Lang.T($"Errores al abrir apps: {string.Join("; ", errors)}", $"Errors opening apps: {string.Join("; ", errors)}")));
         }
 
         return Task.FromResult(new OperationResult(true,
-            launched.Count > 0 ? $"Aplicaciones iniciadas: {string.Join(", ", launched)}." : "Las aplicaciones ya estaban abiertas."));
+            launched.Count > 0 ? Lang.T($"Aplicaciones iniciadas: {string.Join(", ", launched)}.", $"Apps started: {string.Join(", ", launched)}.") : Lang.T("Las aplicaciones ya estaban abiertas.", "The apps were already open.")));
     }
 
     public async Task<OperationResult> ExecuteCloseActionsAsync(IReadOnlyList<AppCloseAction> actions, CancellationToken ct = default)
@@ -73,7 +73,7 @@ public sealed class AppActionService : IAppActionService
         var enabledActions = actions.Where(a => a is not null && a.Enabled).ToList();
         if (enabledActions.Count == 0)
         {
-            return new OperationResult(true, "Sin aplicaciones habilitadas por cerrar.");
+            return new OperationResult(true, Lang.T("Sin aplicaciones habilitadas por cerrar.", "No enabled apps to close."));
         }
 
         var targets = new List<(string Name, bool Force, Process Process)>();
@@ -136,20 +136,20 @@ public sealed class AppActionService : IAppActionService
             var parts = new List<string>();
             if (closed.Count > 0)
             {
-                parts.Add($"Procesos cerrados: {string.Join(", ", closed)}.");
+                parts.Add(Lang.T($"Procesos cerrados: {string.Join(", ", closed)}.", $"Processes closed: {string.Join(", ", closed)}."));
             }
             if (stillOpen.Count > 0)
             {
-                parts.Add($"Siguen abiertos: {string.Join(", ", stillOpen.Select(g => $"{g.Name} ({g.Alive})"))}.");
-                if (stillOpen.Any(g => !g.Force)) parts.Add("Activa 'Forzar cierre' si deben cerrarse siempre.");
+                parts.Add(Lang.T($"Siguen abiertos: {string.Join(", ", stillOpen.Select(g => $"{g.Name} ({g.Alive})"))}.", $"Still open: {string.Join(", ", stillOpen.Select(g => $"{g.Name} ({g.Alive})"))}."));
+                if (stillOpen.Any(g => !g.Force)) parts.Add(Lang.T("Activa 'Forzar cierre' si deben cerrarse siempre.", "Turn on 'Force close' if they must always be closed."));
             }
             if (errors.Count > 0)
             {
-                parts.Add($"Errores al cerrar apps: {string.Join("; ", errors.Distinct())}");
+                parts.Add(Lang.T($"Errores al cerrar apps: {string.Join("; ", errors.Distinct())}", $"Errors closing apps: {string.Join("; ", errors.Distinct())}"));
             }
 
             return new OperationResult(stillOpen.Count == 0 && errors.Count == 0,
-                parts.Count > 0 ? string.Join(" ", parts) : "No había procesos coincidentes activos.");
+                parts.Count > 0 ? string.Join(" ", parts) : Lang.T("No había procesos coincidentes activos.", "No matching processes were running."));
         }
         finally
         {

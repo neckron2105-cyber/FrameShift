@@ -376,16 +376,16 @@ internal static class DisplayConfigNative
         3 => "Component",
         4 => "DVI",
         5 => "HDMI",
-        6 => "LVDS (Integrada)",
+        6 => Lang.T("LVDS (Integrada)", "LVDS (built-in)"),
         8 => "D-JPN",
         9 => "SDI",
         10 => "DisplayPort",
-        11 => "DisplayPort (Integrada)",
+        11 => Lang.T("DisplayPort (Integrada)", "DisplayPort (built-in)"),
         12 => "UDI",
-        13 => "UDI (Integrada)",
-        15 => "Miracast / Inalámbrica",
-        16 => "Indirecta / Virtual",
-        0x80000000 => "Pantalla Integrada",
-        _ => $"Salida ({tech})"
+        13 => Lang.T("UDI (Integrada)", "UDI (built-in)"),
+        15 => Lang.T("Miracast / Inalámbrica", "Miracast / wireless"),
+        16 => Lang.T("Indirecta / Virtual", "Indirect / virtual"),
+        0x80000000 => Lang.T("Pantalla Integrada", "Built-in display"),
+        _ => Lang.T($"Salida ({tech})", $"Output ({tech})")
     };
 }

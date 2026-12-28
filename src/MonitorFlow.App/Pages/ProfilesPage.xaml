@@ -88,10 +88,10 @@
                                 <TextBlock x:Name="SaveProfileBtnText" Text="Guardar" />
                             </StackPanel>
                         </Button>
-                        <Button Click="DuplicateProfileButton_Click" ToolTipService.ToolTip="Duplicar perfil">
+                        <Button x:Name="DuplicateProfileBtn" Click="DuplicateProfileButton_Click">
                             <FontIcon Glyph="&#xE8C8;" FontSize="14" />
                         </Button>
-                        <Button Click="DeleteProfileButton_Click" ToolTipService.ToolTip="Eliminar perfil">
+                        <Button x:Name="DeleteProfileBtn" Click="DeleteProfileButton_Click">
                             <FontIcon Glyph="&#xE74D;" FontSize="14" />
                         </Button>
                     </StackPanel>
@@ -223,9 +223,9 @@
             HorizontalAlignment="Center"
             Spacing="8">
             <FontIcon Glyph="&#xE81E;" FontSize="40" Opacity="0.5" />
-            <TextBlock Text="Selecciona un perfil o captura tu configuración actual" FontSize="16" FontWeight="SemiBold" />
+            <TextBlock x:Name="EmptyStateTitleText" FontSize="16" FontWeight="SemiBold" />
             <TextBlock
-                Text="Puedes crear un perfil para tus monitores de trabajo y otro para tu pantalla de la sala."
+                x:Name="EmptyStateDescText"
                 Opacity="0.7"
                 HorizontalAlignment="Center" />
         </StackPanel>

@@ -162,8 +162,8 @@ public sealed class ProcessRuleEngine
                     _activeRuleRestores.Remove(activeRuleId);
                     if (rule is not null)
                     {
-                        _logger.Log(ActivityLevel.Info, "Reglas por App",
-                            $"Regla '{rule.Name}' desactivada durante la sesión; se cancela su reversión pendiente.");
+                        _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                            Lang.T($"Regla '{rule.Name}' desactivada durante la sesión; se cancela su reversión pendiente.", $"Rule '{rule.Name}' was turned off during the session; its pending revert is cancelled."));
                     }
                     continue;
                 }
@@ -179,8 +179,8 @@ public sealed class ProcessRuleEngine
 
                 if (rule.RevertMode == RuleRevertMode.DoNothing)
                 {
-                    _logger.Log(ActivityLevel.Info, "Reglas por App",
-                        $"Proceso '{procKey}' cerrado; regla '{rule.Name}' finalizada sin revertir.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                        Lang.T($"Proceso '{procKey}' cerrado; regla '{rule.Name}' finalizada sin revertir.", $"Process '{procKey}' closed; rule '{rule.Name}' finished without reverting."));
                     continue;
                 }
 
@@ -188,8 +188,8 @@ public sealed class ProcessRuleEngine
                 if (!string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId) &&
                     !string.Equals(_profileApplier.ActiveProfileId, rule.TargetProfileId, StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.Log(ActivityLevel.Info, "Reglas por App",
-                        $"Proceso '{procKey}' cerrado; se mantiene el perfil actual elegido manualmente.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                        Lang.T($"Proceso '{procKey}' cerrado; se mantiene el perfil actual elegido manualmente.", $"Process '{procKey}' closed; keeping the profile you chose manually."));
                     continue;
                 }
 
@@ -212,8 +212,8 @@ public sealed class ProcessRuleEngine
                     // Remove only the exited process from _lastRunningProcesses so any newly started
                     // process in this same poll interval is still detected after cooldown.
                     _lastRunningProcesses.Remove(procKey);
-                    _logger.Log(ActivityLevel.Info, "Reglas por App",
-                        $"'{procKey}' cerrado → restaurando perfil '{revertProfile.Name}'.");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                        Lang.T($"'{procKey}' cerrado → restaurando perfil '{revertProfile.Name}'.", $"'{procKey}' closed → restoring profile '{revertProfile.Name}'."));
                     await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
                     return true;
                 }
@@ -242,23 +242,23 @@ public sealed class ProcessRuleEngine
                 if (string.Equals(_profileApplier.ActiveProfileId, targetProfile.Id, StringComparison.OrdinalIgnoreCase))
                 {
                     _lastRunningProcesses = currentRunning;
-                    _logger.Log(ActivityLevel.Info, "Reglas por App",
-                        $"'{procKey}' detectado (ya estás en '{targetProfile.Name}').");
+                    _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                        Lang.T($"'{procKey}' detectado (ya estás en '{targetProfile.Name}').", $"'{procKey}' detected (already on '{targetProfile.Name}')."));
                     return false;
                 }
 
                 string? previousProfileId = _profileApplier.ActiveProfileId;
                 var currentAudio = _audioService.GetDefaultPlaybackDevice();
                 var capturedBefore = _displayService.CaptureCurrentProfile(
-                    "Estado previo (App)",
+                    Lang.T("Estado previo (App)", "Previous state (app)"),
                     currentAudio?.Id,
                     currentAudio?.Name,
                     includeModeAndHdrOverrides: false);
 
                 _lastRunningProcesses = currentRunning;
 
-                _logger.Log(ActivityLevel.Info, "Reglas por App",
-                    $"'{procKey}' iniciado → aplicando perfil '{targetProfile.Name}'.");
+                _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
+                    Lang.T($"'{procKey}' iniciado → aplicando perfil '{targetProfile.Name}'.", $"'{procKey}' started → applying profile '{targetProfile.Name}'."));
                 var applyRes = await _profileApplier.ApplyProfileAsync(targetProfile, wasAutomatic: true, ct);
                 if (applyRes.Success)
                 {

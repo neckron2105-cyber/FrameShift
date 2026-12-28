@@ -54,7 +54,9 @@ public partial class App
                     throw new InvalidOperationException("Main window should not exist yet.");
             }
 
-            await VerifyTrayIconRecoveryAsync();
+            // Some CI runners have no taskbar to add the icon to.
+            if (FindWindowW("Shell_TrayWnd", null) != IntPtr.Zero) await VerifyTrayIconRecoveryAsync();
+            else File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "tray-test-skipped.log"), "tray icon recovery (no taskbar)");
 
             var originalLanguage = Loc.ConfiguredLanguage;
             foreach (var language in new[] { AppLanguage.Spanish, AppLanguage.English })
@@ -71,6 +73,7 @@ public partial class App
             await WaitForAsync(() => !_mainWindow!.Visible, "hide to tray");
             ShowMainWindow();
             await WaitForAsync(() => _mainWindow!.Visible, "restore from tray");
+            await VerifyPagesAsync();
             Environment.ExitCode = 0;
         }
         catch (Exception ex)
@@ -82,6 +85,9 @@ public partial class App
             ExitApplication();
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr FindWindowW(string className, string? windowName);
 
     private static async Task VerifyTrayIconRecoveryAsync()
     {

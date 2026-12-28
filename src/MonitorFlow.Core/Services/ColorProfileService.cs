@@ -90,12 +90,12 @@ public sealed class ColorProfileService : IColorProfileService
     {
         if (!monitor.IsActive)
         {
-            return new OperationResult(false, $"No se puede aplicar el perfil HDR '{profileName}' en '{monitor.FriendlyName}' porque está desconectado.");
+            return new OperationResult(false, Lang.T($"No se puede aplicar el perfil HDR '{profileName}' en '{monitor.FriendlyName}' porque está desconectado.", $"Can't apply HDR profile '{profileName}' on '{monitor.FriendlyName}' because it is disconnected."));
         }
 
         if (string.IsNullOrWhiteSpace(profileName))
         {
-            return new OperationResult(true, "Sin cambio de perfil de color HDR.");
+            return new OperationResult(true, Lang.T("Sin cambio de perfil de color HDR.", "No HDR color profile change."));
         }
 
         var luid = new LUID { LowPart = monitor.AdapterLuidLow, HighPart = monitor.AdapterLuidHigh };
@@ -114,7 +114,7 @@ public sealed class ColorProfileService : IColorProfileService
 
             if (hr == 0)
             {
-                return new OperationResult(true, $"Perfil de color HDR '{cleanName}' aplicado en '{monitor.FriendlyName}'.");
+                return new OperationResult(true, Lang.T($"Perfil de color HDR '{cleanName}' aplicado en '{monitor.FriendlyName}'.", $"HDR color profile '{cleanName}' applied on '{monitor.FriendlyName}'."));
             }
 
             // 2. Associate for Advanced Color (HDR) and set as default in Current User scope
@@ -128,7 +128,7 @@ public sealed class ColorProfileService : IColorProfileService
 
             if (addHr == 0)
             {
-                return new OperationResult(true, $"Perfil de color HDR '{cleanName}' asociado y aplicado en '{monitor.FriendlyName}'.");
+                return new OperationResult(true, Lang.T($"Perfil de color HDR '{cleanName}' asociado y aplicado en '{monitor.FriendlyName}'.", $"HDR color profile '{cleanName}' associated and applied on '{monitor.FriendlyName}'."));
             }
 
             // 3. Retry in System Wide scope as fallback
@@ -142,14 +142,14 @@ public sealed class ColorProfileService : IColorProfileService
 
             if (sysHr == 0)
             {
-                return new OperationResult(true, $"Perfil de color HDR '{cleanName}' aplicado en '{monitor.FriendlyName}'.");
+                return new OperationResult(true, Lang.T($"Perfil de color HDR '{cleanName}' aplicado en '{monitor.FriendlyName}'.", $"HDR color profile '{cleanName}' applied on '{monitor.FriendlyName}'."));
             }
 
-            return new OperationResult(false, $"Windows no pudo aplicar el perfil HDR '{cleanName}' en '{monitor.FriendlyName}' (HR {hr:X8}/{addHr:X8}).");
+            return new OperationResult(false, Lang.T($"Windows no pudo aplicar el perfil HDR '{cleanName}' en '{monitor.FriendlyName}' (HR {hr:X8}/{addHr:X8}).", $"Windows could not apply HDR profile '{cleanName}' on '{monitor.FriendlyName}' (HR {hr:X8}/{addHr:X8})."));
         }
         catch (Exception ex)
         {
-            return new OperationResult(false, $"Error al aplicar perfil HDR '{cleanName}': {ex.Message}");
+            return new OperationResult(false, Lang.T($"Error al aplicar perfil HDR '{cleanName}': {ex.Message}", $"Error applying HDR profile '{cleanName}': {ex.Message}"));
         }
     }
 }

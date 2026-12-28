@@ -47,7 +47,7 @@ public sealed partial class ActivityPage : Page
         {
             LogListPanel.Children.Add(new TextBlock
             {
-                Text = "Sin eventos registrados todavía.",
+                Text = Loc.T("Activity.Empty"),
                 Opacity = 0.7,
                 Margin = new Thickness(8)
             });

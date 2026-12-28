@@ -1,4 +1,5 @@
 using System.Globalization;
+using MonitorFlow.Core;
 using MonitorFlow.Core.Models;
 
 namespace MonitorFlow.App.Services;
@@ -16,12 +17,8 @@ public static class Loc
     public static void SetLanguage(AppLanguage language)
     {
         ConfiguredLanguage = language;
-        bool nextEn = language switch
-        {
-            AppLanguage.English => true,
-            AppLanguage.Spanish => false,
-            _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("en", StringComparison.OrdinalIgnoreCase)
-        };
+        bool nextEn = Lang.UsesEnglish(language, CultureInfo.CurrentUICulture.TwoLetterISOLanguageName);
+        Lang.English = nextEn; // Core's messages follow the same language
 
         bool changed = nextEn != IsEnglish;
         IsEnglish = nextEn;
@@ -41,7 +38,7 @@ public static class Loc
 
     public static string F(string key, params object[] args) => string.Format(T(key), args);
 
-    private static readonly Dictionary<string, string> Es = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> Es = new(StringComparer.Ordinal)
     {
         // Navigation & Shell
         ["Nav.Monitors"] = "Pantallas",
@@ -201,8 +198,13 @@ public static class Loc
         ["Profiles.DeleteRefsReassignOption"] = "Reasignar a: {0}",
         ["Profiles.DeleteConfirm"] = "Eliminar perfil",
         ["Profiles.DeleteCancel"] = "Cancelar",
-        ["Profiles.SyncedLive"] = "Valores de pantallas sincronizados con el estado actual. Haz clic en Guardar.",
+        ["Profiles.SyncedLive"] = "Valores de pantallas sincronizados con el estado actual (conservando pantallas desconectadas). Haz clic en Guardar.",
         ["Profiles.NoKnownMonitors"] = "No hay monitores conocidos todavía. Haz clic en 'Sincronizar con estado actual'.",
+        ["Profiles.DefaultName"] = "Perfil {0}",
+        ["Profiles.NewName"] = "Nuevo Perfil {0}",
+        ["Profiles.Unnamed"] = "Perfil sin nombre",
+        ["Profiles.CapturedOk"] = "Perfil '{0}' capturado desde el estado actual.",
+        ["Profiles.ForceKillSuffix"] = "{0} (forzar cierre)",
 
         // Rules Page
         ["Rules.Title"] = "Reglas Inteligentes",
@@ -277,6 +279,26 @@ public static class Loc
         ["Rules.RevertProfile"] = "Perfil de reversión",
         ["Rules.AppRuleSaved"] = "Regla por aplicación '{0}' guardada.",
         ["Rules.ProcessRequired"] = "Escribe el nombre del proceso (ej. cyberpunk2077).",
+        ["Rules.DefaultAppRuleName"] = "Auto Modo juego",
+        ["Rules.DefaultMonitorRuleName"] = "Encender TV de sala",
+        ["Rules.RuleNameFor"] = "Regla {0}",
+        ["Rules.WhenMonitorOn"] = "SI '{0}' se ENCIENDE / CONECTA  →  Aplicar perfil '{1}'",
+        ["Rules.WhenMonitorOff"] = "SI '{0}' se APAGA / DESCONECTA  →  Aplicar perfil '{1}'",
+        ["Rules.MissingProfile"] = "(perfil eliminado)",
+        ["Rules.DirectDisconnect"] = "Regla de desconexión directa",
+        ["Rules.WithDelay"] = "{0} · Retardo {1} ms",
+        ["Rules.TargetMissing"] = "El perfil asignado a esta regla ya no existe.",
+        ["Rules.NeedProfile"] = "Primero crea al menos un Perfil en la pestaña 'Perfiles' o usa 'Asistente: TV de Sala'.",
+        ["Rules.NeedMonitorAndProfile"] = "Necesitas al menos una pantalla detectada y un perfil guardado.",
+        ["Rules.RuleSaved"] = "Regla '{0}' guardada.",
+        ["Rules.NoMonitors"] = "No hay pantallas detectadas aún.",
+        ["Rules.WizardDone"] = "¡Listo! Se crearon '{0}', '{1}' y la regla automática '{2}'.",
+        ["Rules.RestorePrevious"] = "Restaurar estado/perfil anterior",
+        ["Rules.GenericController"] = "Control",
+        ["Rules.NicknameExample"] = "Control Sala",
+        ["Rules.NeedProfileForPrompt"] = "Primero crea al menos un Perfil (o usa el 'Asistente: TV de Sala') para probar el aviso.",
+        ["Rules.PromptAccepted"] = "Confirmación aceptada y perfil aplicado.",
+        ["Rules.PromptCancelled"] = "Aviso cancelado o cerrado por tiempo límite.",
         ["Dialog.MonitorRuleNew"] = "Nueva regla de pantalla",
         ["Dialog.MonitorRuleEdit"] = "Editar regla de pantalla",
         ["Dialog.MonitorRuleSub"] = "Aplica un perfil automáticamente cuando se conecte o apague una pantalla.",
@@ -320,6 +342,7 @@ public static class Loc
         ["Activity.Subtitle"] = "Eventos de conexión/desconexión de monitores, reglas ejecutadas, cambios de HDR y audio.",
         ["Activity.CheckNow"] = "Comprobar pantallas",
         ["Activity.Clear"] = "Limpiar",
+        ["Activity.Empty"] = "Sin eventos registrados todavía.",
 
         // Settings Page
         ["Settings.Title"] = "Configuración",
@@ -475,7 +498,7 @@ public static class Loc
         ["Accent.Mono"] = "Monocromo"
     };
 
-    private static readonly Dictionary<string, string> En = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string> En = new(StringComparer.Ordinal)
     {
         // Navigation & Shell
         ["Nav.Monitors"] = "Displays",
@@ -635,8 +658,13 @@ public static class Loc
         ["Profiles.DeleteRefsReassignOption"] = "Reassign to: {0}",
         ["Profiles.DeleteConfirm"] = "Delete profile",
         ["Profiles.DeleteCancel"] = "Cancel",
-        ["Profiles.SyncedLive"] = "Display settings synced with current state. Click Save.",
+        ["Profiles.SyncedLive"] = "Display settings synced with the current state (keeping disconnected displays). Click Save.",
         ["Profiles.NoKnownMonitors"] = "No known monitors yet. Click 'Sync with live state'.",
+        ["Profiles.DefaultName"] = "Profile {0}",
+        ["Profiles.NewName"] = "New Profile {0}",
+        ["Profiles.Unnamed"] = "Unnamed profile",
+        ["Profiles.CapturedOk"] = "Profile '{0}' captured from the current state.",
+        ["Profiles.ForceKillSuffix"] = "{0} (force close)",
 
         // Rules Page
         ["Rules.Title"] = "Smart Rules",
@@ -711,6 +739,26 @@ public static class Loc
         ["Rules.RevertProfile"] = "Revert profile",
         ["Rules.AppRuleSaved"] = "App rule '{0}' saved.",
         ["Rules.ProcessRequired"] = "Enter a process name (e.g. cyberpunk2077).",
+        ["Rules.DefaultAppRuleName"] = "Auto Game mode",
+        ["Rules.DefaultMonitorRuleName"] = "Living room TV on",
+        ["Rules.RuleNameFor"] = "{0} rule",
+        ["Rules.WhenMonitorOn"] = "WHEN '{0}' TURNS ON / CONNECTS  →  Apply profile '{1}'",
+        ["Rules.WhenMonitorOff"] = "WHEN '{0}' TURNS OFF / DISCONNECTS  →  Apply profile '{1}'",
+        ["Rules.MissingProfile"] = "(deleted profile)",
+        ["Rules.DirectDisconnect"] = "Direct disconnect rule",
+        ["Rules.WithDelay"] = "{0} · Delay {1} ms",
+        ["Rules.TargetMissing"] = "The profile assigned to this rule no longer exists.",
+        ["Rules.NeedProfile"] = "Create at least one profile in the 'Profiles' tab first, or use 'Wizard: Living Room TV'.",
+        ["Rules.NeedMonitorAndProfile"] = "You need at least one detected display and one saved profile.",
+        ["Rules.RuleSaved"] = "Rule '{0}' saved.",
+        ["Rules.NoMonitors"] = "No displays detected yet.",
+        ["Rules.WizardDone"] = "Done! Created '{0}', '{1}' and the automatic rule '{2}'.",
+        ["Rules.RestorePrevious"] = "Restore previous state/profile",
+        ["Rules.GenericController"] = "Controller",
+        ["Rules.NicknameExample"] = "Living Room Pad",
+        ["Rules.NeedProfileForPrompt"] = "Create at least one profile first (or use 'Wizard: Living Room TV') to test the prompt.",
+        ["Rules.PromptAccepted"] = "Prompt accepted and profile applied.",
+        ["Rules.PromptCancelled"] = "Prompt cancelled or timed out.",
         ["Dialog.MonitorRuleNew"] = "New display rule",
         ["Dialog.MonitorRuleEdit"] = "Edit display rule",
         ["Dialog.MonitorRuleSub"] = "Automatically apply a profile when a display connects or turns off.",
@@ -754,6 +802,7 @@ public static class Loc
         ["Activity.Subtitle"] = "Display connect/disconnect events, triggered rules, HDR and audio changes.",
         ["Activity.CheckNow"] = "Check displays",
         ["Activity.Clear"] = "Clear",
+        ["Activity.Empty"] = "No events recorded yet.",
 
         // Settings Page
         ["Settings.Title"] = "Settings",

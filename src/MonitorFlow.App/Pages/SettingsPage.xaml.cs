@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Reflection;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
@@ -12,17 +11,12 @@ using MonitorFlow.Core.Services;
 using Windows.Storage.Pickers;
 using Windows.System;
 using Windows.UI;
-using Windows.UI.Core;
 using WinRT.Interop;
 
 namespace MonitorFlow.App.Pages;
 
 public sealed partial class SettingsPage : Page
 {
-    private const uint MOD_ALT = 0x0001;
-    private const uint MOD_CONTROL = 0x0002;
-    private const uint MOD_SHIFT = 0x0004;
-    private const uint MOD_WIN = 0x0008;
 
     private bool _loading;
     private int _previewCycleIndex;
@@ -188,7 +182,7 @@ public sealed partial class SettingsPage : Page
         }
 
         var v = asm.GetName().Version;
-        return v is not null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "1.0.3";
+        return v is not null ? $"{v.Major}.{v.Minor}.{Math.Max(0, v.Build)}" : "0.0.0";
     }
 
     private void SettingsPage_Loaded(object sender, RoutedEventArgs e)
@@ -260,11 +254,7 @@ public sealed partial class SettingsPage : Page
             }
             if (targetIdx < 0 && profiles.Count > 0)
             {
-                targetIdx = profiles.FindIndex(p =>
-                    p.Name.Contains("TV", StringComparison.OrdinalIgnoreCase) ||
-                    p.Name.Contains("Sala", StringComparison.OrdinalIgnoreCase) ||
-                    p.Monitors.Count(m => m.Action == MonitorAction.Enable) == 1);
-                if (targetIdx < 0) targetIdx = 0;
+                targetIdx = ProfileSuggestions.ControllerProfileIndex(profiles);
             }
             SettingsXInputProfileCombo.SelectedIndex = targetIdx;
             SettingsXInputProfileCombo.IsEnabled = profiles.Count > 0;
@@ -284,11 +274,7 @@ public sealed partial class SettingsPage : Page
             }
             if (gmTargetIdx < 0 && profiles.Count > 0)
             {
-                gmTargetIdx = profiles.FindIndex(p =>
-                    p.Name.Contains("Juego", StringComparison.OrdinalIgnoreCase) ||
-                    p.Name.Contains("Game", StringComparison.OrdinalIgnoreCase) ||
-                    p.Name.Contains("Sala", StringComparison.OrdinalIgnoreCase));
-                if (gmTargetIdx < 0) gmTargetIdx = 0;
+                gmTargetIdx = ProfileSuggestions.ConsoleProfileIndex(profiles);
             }
             ConsoleTargetProfileCombo.SelectedIndex = gmTargetIdx;
 
@@ -383,38 +369,16 @@ public sealed partial class SettingsPage : Page
         e.Handled = true;
         var key = e.Key;
 
-        if (key is VirtualKey.Control or VirtualKey.LeftControl or VirtualKey.RightControl
-            or VirtualKey.Menu or VirtualKey.LeftMenu or VirtualKey.RightMenu
-            or VirtualKey.Shift or VirtualKey.LeftShift or VirtualKey.RightShift
-            or VirtualKey.LeftWindows or VirtualKey.RightWindows)
-        {
-            return;
-        }
+        if (HotkeyText.IsModifier(key)) return;
 
-        uint mods = 0;
-        var parts = new List<string>();
-        if (IsKeyDown(VirtualKey.Control)) { mods |= MOD_CONTROL; parts.Add("Ctrl"); }
-        if (IsKeyDown(VirtualKey.Menu)) { mods |= MOD_ALT; parts.Add("Alt"); }
-        if (IsKeyDown(VirtualKey.Shift)) { mods |= MOD_SHIFT; parts.Add("Shift"); }
-        if (IsKeyDown(VirtualKey.LeftWindows) || IsKeyDown(VirtualKey.RightWindows)) { mods |= MOD_WIN; parts.Add("Win"); }
-
-        if (mods == 0)
+        uint modifiers = HotkeyCapture.PressedModifiers();
+        if (modifiers == 0)
         {
             ShowInfo(InfoBarSeverity.Informational, Loc.T("Profiles.NeedModifier"));
             return;
         }
 
-        string raw = key.ToString();
-        string keyName = raw.StartsWith("Number", StringComparison.Ordinal) && raw.Length == 7 ? raw[6..] : raw;
-        parts.Add(keyName);
-
-        var binding = new HotkeyBinding
-        {
-            Modifiers = mods,
-            VirtualKey = (uint)key,
-            DisplayText = string.Join(" + ", parts)
-        };
-
+        var binding = HotkeyText.Create(modifiers, key);
         App.Controller.Config.Settings.QuickSwitchHotkey = binding;
         QuickSwitchHotkeyBox.Text = binding.DisplayText;
         App.Controller.SaveConfig();
@@ -437,9 +401,6 @@ public sealed partial class SettingsPage : Page
         App.Controller.SaveConfig();
         UpdateQuickSwitchHotkeyStatus();
     }
-
-    private static bool IsKeyDown(VirtualKey key) =>
-        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(CoreVirtualKeyStates.Down);
 
     private void StartWithWindowsSwitch_Toggled(object sender, RoutedEventArgs e)
     {

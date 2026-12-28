@@ -101,7 +101,7 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 ## Requisitos
 
 - **Sistema operativo:** Windows 11 (x64) — compatible desde Windows 10 compilación 19041+ (se recomienda Windows 11 24H2+ para control nativo de HDR).
-- **Para compilar desde el código fuente:** [.NET 10 SDK (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) en Windows.
+- **Para compilar desde el código fuente:** [.NET 10 SDK (x64)](https://dotnet.microsoft.com/download/dotnet/10.0) en Windows (`dotnet --list-sdks` debe mostrar una versión `10.0`).
 
 ---
 
@@ -112,7 +112,7 @@ Al ser un proyecto de código abierto sin certificado de firma digital de pago, 
 git clone https://github.com/neckron2105-cyber/FrameShift.git
 cd FrameShift
 
-# 2. Ejecutar las pruebas unitarias (59 pruebas)
+# 2. Ejecutar las pruebas unitarias
 dotnet test tests\MonitorFlow.Core.Tests\MonitorFlow.Core.Tests.csproj -c Release -p:Platform=x64
 
 # 3. Publicar carpeta portable limpia en dist\ (Start-FrameShift.cmd + app\)
@@ -137,7 +137,8 @@ Luego haz doble clic en **`dist\Start-FrameShift.cmd`** (o `Abrir-FrameShift.bat
 │   ├── MonitorFlow.Core/      # Motor de pantallas, HDR, audio, reglas, Modo Consola y XInput
 │   └── MonitorFlow.App/       # Interfaz WinUI 3, Hardware OSD, bandeja y diálogos (genera FrameShift.exe)
 ├── tests/
-│   └── MonitorFlow.Core.Tests # 59 pruebas xUnit (reglas, identificación de pantallas, config y mandos)
+│   ├── MonitorFlow.Core.Tests # Pruebas xUnit (reglas, identificación de pantallas, config y mandos)
+│   └── Test-TrayLifecycle.ps1 # Abre la app y prueba la bandeja, los avisos y todas las páginas en ambos idiomas
 ├── docs/images/               # Capturas de pantalla para el README
 └── .github/workflows/         # CI automático y generación de GitHub Releases portables
 ```

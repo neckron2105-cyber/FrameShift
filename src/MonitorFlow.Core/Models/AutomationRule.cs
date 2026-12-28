@@ -20,12 +20,12 @@ public enum RuleRevertMode
 public sealed class AutomationRule
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
-    public string Name { get; set; } = "Nueva Regla";
+    public string Name { get; set; } = Lang.T("Nueva Regla", "New rule");
     public bool IsEnabled { get; set; } = true;
     public int Priority { get; set; } = 10;
 
     public string TriggerMonitorId { get; set; } = string.Empty;
-    public string TriggerMonitorName { get; set; } = "Seleccionar pantalla";
+    public string TriggerMonitorName { get; set; } = Lang.T("Seleccionar pantalla", "Select a display");
     public ushort TriggerEdidManufactureId { get; set; }
     public ushort TriggerEdidProductCodeId { get; set; }
 

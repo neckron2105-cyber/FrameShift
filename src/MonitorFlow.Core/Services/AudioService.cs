@@ -90,7 +90,7 @@ public sealed class AudioService : IAudioService
     {
         if (string.IsNullOrWhiteSpace(deviceIdOrName))
         {
-            return new OperationResult(true, "Sin cambio de audio configurado.");
+            return new OperationResult(true, Lang.T("Sin cambio de audio configurado.", "No audio change configured."));
         }
 
         var deadline = DateTimeOffset.UtcNow.AddMilliseconds(Math.Max(500, retryTimeoutMs));
@@ -116,7 +116,7 @@ public sealed class AudioService : IAudioService
 
         if (target is null)
         {
-            return new OperationResult(false, $"No se encontró la salida de audio activa '{deviceIdOrName}'.");
+            return new OperationResult(false, Lang.T($"No se encontró la salida de audio activa '{deviceIdOrName}'.", $"The active audio output '{deviceIdOrName}' was not found."));
         }
 
         IPolicyConfig? policyConfig = null;
@@ -129,14 +129,14 @@ public sealed class AudioService : IAudioService
 
             if (hr1 == 0 || hr2 == 0)
             {
-                return new OperationResult(true, $"Salida de audio cambiada a '{target.Name}'.");
+                return new OperationResult(true, Lang.T($"Salida de audio cambiada a '{target.Name}'.", $"Audio output changed to '{target.Name}'."));
             }
 
-            return new OperationResult(false, $"Error al establecer audio '{target.Name}' (HRESULT {hr1:X8}/{hr2:X8}/{hr3:X8}).");
+            return new OperationResult(false, Lang.T($"Error al establecer audio '{target.Name}' (HRESULT {hr1:X8}/{hr2:X8}/{hr3:X8}).", $"Error setting audio '{target.Name}' (HRESULT {hr1:X8}/{hr2:X8}/{hr3:X8})."));
         }
         catch (Exception ex)
         {
-            return new OperationResult(false, $"Excepción al cambiar audio: {ex.Message}");
+            return new OperationResult(false, Lang.T($"Excepción al cambiar audio: {ex.Message}", $"Exception changing audio: {ex.Message}"));
         }
         finally
         {

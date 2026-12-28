@@ -2,6 +2,26 @@
 
 All notable changes to **FrameShift** will be documented in this file.
 
+## [1.0.5] - Unreleased
+
+### Bug Fixes & Reliability
+- **Brief display dropouts no longer trigger power-on rules:** A display that disappears and comes back within 10 seconds is treated as the same connection, and a failed Windows display query keeps the last known state.
+- **Settings survive a damaged file:** If `config.json` can't be read, FrameShift loads the latest backup, keeps the original file and tells you.
+- **Closing apps with a profile no longer blocks:** All apps close at the same time with one shared 3-second limit, and the result says which ones are still open.
+- **Tray icon recovery:** The icon comes back after Explorer restarts, and is retried when the taskbar isn't ready at logon.
+- **Clean uninstall:** The uninstaller also removes the startup entry of the copy it uninstalls.
+- **Game Bar (`Win + G`) no longer counts as console mode:** Opening it keeps the current state.
+- **Rotated displays stay rotated** after editing and saving their profile.
+
+### Languages
+- **FrameShift follows the Windows language by default** (Spanish on Spanish Windows, English otherwise). Existing installations keep their choice.
+- **Everything is now translated:** engine messages, notifications, the activity log, rule cards, default names and the Living Room wizard.
+
+### Development
+- Page logic moved to tested classes in `MonitorFlow.Core`, with the largest pages split by section.
+- CI also tests the tray, every page in both languages, and the installer. Inno Setup is pinned and hash-verified.
+- Updated Windows App SDK to 2.7.2, along with the build tools, test SDK and GitHub Actions.
+
 ## [1.0.4] - 2026-12-08
 
 ### Bug Fixes

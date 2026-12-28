@@ -18,9 +18,16 @@ public sealed class DisplayService : IDisplayService
 
     public IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true)
     {
+        TryGetMonitors(includeModes, out var monitors);
+        return monitors;
+    }
+
+    public bool TryGetMonitors(bool includeModes, out IReadOnlyList<MonitorInfo> monitors)
+    {
         if (!TryQueryDisplayConfig(QDC_ALL_PATHS, out var paths, out var modes))
         {
-            return [];
+            monitors = [];
+            return false;
         }
 
         // Group all paths by physical target (adapterId + targetId).
@@ -164,12 +171,13 @@ public sealed class DisplayService : IDisplayService
             result.Add(monitor);
         }
 
-        return result
+        monitors = result
             .OrderByDescending(m => m.IsPrimary)
             .ThenByDescending(m => m.IsActive)
             .ThenBy(m => m.PositionX)
             .ThenBy(m => m.FriendlyName, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        return true;
     }
 
     public OperationResult ApplyDisplayConfiguration(IReadOnlyList<MonitorProfileEntry> entries)

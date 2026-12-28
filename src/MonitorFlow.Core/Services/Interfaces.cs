@@ -7,6 +7,17 @@ public sealed record OperationResult(bool Success, string Message);
 public interface IDisplayService
 {
     IReadOnlyList<MonitorInfo> GetMonitors(bool includeModes = true);
+
+    /// <summary>
+    /// Igual que GetMonitors, pero devuelve false cuando Windows no pudo responder (sesión remota, escritorio
+    /// bloqueado, reinicio del driver...) para no confundir "consulta fallida" con "no hay pantallas".
+    /// </summary>
+    bool TryGetMonitors(bool includeModes, out IReadOnlyList<MonitorInfo> monitors)
+    {
+        monitors = GetMonitors(includeModes);
+        return true;
+    }
+
     OperationResult ApplyDisplayConfiguration(IReadOnlyList<MonitorProfileEntry> entries);
     OperationResult SetDpiScale(MonitorInfo monitor, int scalePercent);
     DisplayProfile CaptureCurrentProfile(
@@ -38,7 +49,12 @@ public interface IAppActionService
 public interface IConfigStore
 {
     string ConfigFilePath { get; }
+    /// <summary>config.json sigue sin poder leerse: no guardar encima automáticamente.</summary>
     bool LastLoadFailed { get; }
+
+    /// <summary>La última carga usó config.json.bak en lugar de config.json.</summary>
+    bool LastLoadRecoveredFromBackup { get; }
+
     string? LastLoadError { get; }
     int LastImportedDisabledAppActionCount { get; }
     AppConfig Load();

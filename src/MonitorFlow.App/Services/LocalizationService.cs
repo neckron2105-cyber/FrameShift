@@ -61,6 +61,10 @@ public static class Loc
         ["Shell.ProfileAppliedTitle"] = "Perfil aplicado",
         ["Shell.ProfileAppliedWarningTitle"] = "Perfil aplicado con aviso",
         ["Shell.ProfileApplyFailedTitle"] = "No se pudo aplicar el perfil",
+        ["Shell.ConfigRecoveredTitle"] = "Configuración restaurada",
+        ["Shell.ConfigRecovered"] = "No se pudo leer config.json, así que se cargó el último respaldo. Puede faltar tu último cambio.",
+        ["Shell.ConfigUnreadableTitle"] = "No se pudo leer la configuración",
+        ["Shell.ConfigUnreadable"] = "FrameShift empezó sin perfiles porque no encontró un respaldo válido. Tu archivo original se conserva en la carpeta de configuración.",
 
         // Tray
         ["Tray.NoProfiles"] = "(Sin perfiles guardados)",
@@ -491,6 +495,10 @@ public static class Loc
         ["Shell.ProfileAppliedTitle"] = "Profile applied",
         ["Shell.ProfileAppliedWarningTitle"] = "Profile applied with warning",
         ["Shell.ProfileApplyFailedTitle"] = "Could not apply profile",
+        ["Shell.ConfigRecoveredTitle"] = "Settings restored",
+        ["Shell.ConfigRecovered"] = "config.json could not be read, so the latest backup was loaded. Your last change may be missing.",
+        ["Shell.ConfigUnreadableTitle"] = "Could not read settings",
+        ["Shell.ConfigUnreadable"] = "FrameShift started without profiles because no valid backup was found. Your original file is kept in the settings folder.",
 
         // Tray
         ["Tray.NoProfiles"] = "(No saved profiles)",

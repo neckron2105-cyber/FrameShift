@@ -17,9 +17,12 @@ public sealed class ConfigStore : IConfigStore
 
     private readonly object _fileLock = new();
     private AppConfig? _lastImportedConfig;
+    private bool _unreadOriginalNeedsCopy;
+    private bool _keepExistingBackup;
 
     public string ConfigFilePath { get; }
     public bool LastLoadFailed { get; private set; }
+    public bool LastLoadRecoveredFromBackup { get; private set; }
     public string? LastLoadError { get; private set; }
 
     public ConfigStore(string? customPath = null)
@@ -52,7 +55,10 @@ public sealed class ConfigStore : IConfigStore
         lock (_fileLock)
         {
             LastLoadFailed = false;
+            LastLoadRecoveredFromBackup = false;
             LastLoadError = null;
+            _unreadOriginalNeedsCopy = false;
+            _keepExistingBackup = false;
 
             if (!File.Exists(ConfigFilePath))
             {
@@ -61,23 +67,80 @@ public sealed class ConfigStore : IConfigStore
 
             try
             {
-                string json = File.ReadAllText(ConfigFilePath);
-                ValidateRawConfigJson(json);
-                var config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
-                if (config is null || config.Settings is null)
-                {
-                    throw new InvalidDataException("El archivo de configuración está vacío o tiene una estructura inválida.");
-                }
-
-                NormalizeLoadedConfig(config);
-                return config;
+                return ReadConfigFile(ConfigFilePath);
             }
             catch (Exception ex)
             {
                 LastLoadFailed = true;
                 LastLoadError = ex.Message;
-                TryCreateCorruptBackup();
-                return new AppConfig();
+                _unreadOriginalNeedsCopy = !TryCreateCorruptBackup();
+                return RecoverFromBackup(originalIsLocked: ex is IOException or UnauthorizedAccessException);
+            }
+        }
+    }
+
+    private AppConfig RecoverFromBackup(bool originalIsLocked)
+    {
+        string backupPath = ConfigFilePath + ".bak";
+        if (!File.Exists(backupPath))
+        {
+            return new AppConfig();
+        }
+
+        AppConfig recovered;
+        try
+        {
+            recovered = ReadConfigFile(backupPath);
+        }
+        catch
+        {
+            // Starting empty: never let this session's saves replace a backup that may still be salvageable
+            _keepExistingBackup = true;
+            return new AppConfig();
+        }
+
+        LastLoadRecoveredFromBackup = true;
+
+        // A damaged file that already has a copy can be repaired right away. A locked one may hold newer data: leave it.
+        if (!originalIsLocked && !_unreadOriginalNeedsCopy)
+        {
+            try
+            {
+                File.Copy(backupPath, ConfigFilePath, overwrite: true);
+                LastLoadFailed = false;
+            }
+            catch { }
+        }
+        return recovered;
+    }
+
+    private static AppConfig ReadConfigFile(string path)
+    {
+        string json = ReadAllTextWithRetry(path);
+        ValidateRawConfigJson(json);
+        var config = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions);
+        if (config is null || config.Settings is null)
+        {
+            throw new InvalidDataException("El archivo de configuración está vacío o tiene una estructura inválida.");
+        }
+
+        NormalizeLoadedConfig(config);
+        return config;
+    }
+
+    /// <summary>Reintenta los bloqueos breves (antivirus, copias de seguridad, sincronización en la nube).</summary>
+    private static string ReadAllTextWithRetry(string path)
+    {
+        const int maxAttempts = 6;
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return File.ReadAllText(path);
+            }
+            catch (Exception ex) when (attempt < maxAttempts && ex is IOException or UnauthorizedAccessException)
+            {
+                Thread.Sleep(100);
             }
         }
     }
@@ -118,8 +181,15 @@ public sealed class ConfigStore : IConfigStore
                 Directory.CreateDirectory(dir);
             }
 
+            // The current file was never read nor copied: keep a copy or fail, but don't destroy it silently
+            if (_unreadOriginalNeedsCopy && File.Exists(ConfigFilePath))
+            {
+                File.Copy(ConfigFilePath, GetCorruptCopyPath(), overwrite: true);
+            }
+            _unreadOriginalNeedsCopy = false;
+
             // Preserve a recoverable backup of the last valid config before replacing
-            if (updateBackup && File.Exists(ConfigFilePath) && !LastLoadFailed)
+            if (updateBackup && !_keepExistingBackup && File.Exists(ConfigFilePath) && !LastLoadFailed)
             {
                 try
                 {
@@ -698,14 +768,18 @@ public sealed class ConfigStore : IConfigStore
         config.KnownMonitors.RemoveAll(m => m is null);
     }
 
-    private void TryCreateCorruptBackup()
+    private string GetCorruptCopyPath() => $"{ConfigFilePath}.corrupt-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.bak";
+
+    private bool TryCreateCorruptBackup()
     {
         try
         {
-            if (!File.Exists(ConfigFilePath)) return;
-            string backupPath = $"{ConfigFilePath}.corrupt-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.bak";
-            File.Copy(ConfigFilePath, backupPath, overwrite: true);
+            File.Copy(ConfigFilePath, GetCorruptCopyPath(), overwrite: true);
+            return true;
         }
-        catch { }
+        catch
+        {
+            return false;
+        }
     }
 }

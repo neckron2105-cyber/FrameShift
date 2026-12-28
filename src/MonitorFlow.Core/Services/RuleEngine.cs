@@ -6,6 +6,12 @@ public sealed class RuleEngine
 {
     private sealed record PreviousStateSnapshot(string? PreviousProfileId, DisplayProfile CapturedProfile, string AppliedProfileId);
 
+    /// <summary>
+    /// Ventana en la que una pantalla estable que desaparece y vuelve se considera un parpadeo
+    /// (reinicio del driver, renegociación DP/HDMI) y no un encendido real.
+    /// </summary>
+    private static readonly TimeSpan BlipWindow = TimeSpan.FromSeconds(10);
+
     private readonly IDisplayService _displayService;
     private readonly IAudioService _audioService;
     private readonly ProfileApplier _profileApplier;
@@ -14,7 +20,10 @@ public sealed class RuleEngine
 
     private Dictionary<string, MonitorInfo> _knownPhysicalMonitors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, PreviousStateSnapshot> _activeRuleRestores = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _presentSinceUtc = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _stableVanishedAtUtc = new(StringComparer.OrdinalIgnoreCase);
     private bool _initialized;
+    private bool _displayQueryFailing;
 
     public Func<DateTimeOffset> UtcNowProvider { get; set; } = () => DateTimeOffset.UtcNow;
 
@@ -34,10 +43,24 @@ public sealed class RuleEngine
 
     public void Initialize(AppConfig config)
     {
-        var monitors = _displayService.GetMonitors(includeModes: false);
+        if (!TryReadMonitors(out var monitors))
+        {
+            // Without a valid baseline every monitor would look "newly connected" later; retry on the next evaluation.
+            _initialized = false;
+            return;
+        }
+
         _knownPhysicalMonitors = monitors
             .Where(m => m.IsAvailable)
             .ToDictionary(m => m.MonitorId, m => m, StringComparer.OrdinalIgnoreCase);
+
+        // Monitors already present at startup count as stable
+        _stableVanishedAtUtc.Clear();
+        _presentSinceUtc.Clear();
+        foreach (string id in _knownPhysicalMonitors.Keys)
+        {
+            _presentSinceUtc[id] = DateTimeOffset.MinValue;
+        }
 
         if (MergeKnownMonitors(config, monitors))
         {
@@ -50,6 +73,52 @@ public sealed class RuleEngine
     }
 
     public bool IsRuleCurrentlyActive(string ruleId) => _activeRuleRestores.ContainsKey(ruleId);
+
+    private bool TryReadMonitors(out IReadOnlyList<MonitorInfo> monitors)
+    {
+        bool ok = _displayService.TryGetMonitors(includeModes: false, out monitors);
+        if (ok == _displayQueryFailing)
+        {
+            _displayQueryFailing = !ok;
+            _logger.Log(ok ? ActivityLevel.Info : ActivityLevel.Warning, "Motor de Reglas", ok
+                ? "Windows vuelve a informar del estado de las pantallas; reglas reanudadas."
+                : "Windows no pudo informar del estado de las pantallas; se conserva el último estado conocido.");
+        }
+        return ok;
+    }
+
+    /// <summary>
+    /// Actualiza el historial de presencia y devuelve las pantallas recién conectadas que solo parpadearon.
+    /// Solo cuenta como parpadeo si la pantalla llevaba estable más que la ventana: una TV que conecta,
+    /// cae y vuelve mientras arranca sigue tratándose como un encendido real.
+    /// </summary>
+    private HashSet<string> TrackPresence(IReadOnlyList<MonitorInfo> connected, IReadOnlyList<MonitorInfo> disconnected)
+    {
+        var now = UtcNowProvider();
+        var blips = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var m in connected)
+        {
+            if (_stableVanishedAtUtc.Remove(m.MonitorId, out var vanishedAt) && now - vanishedAt <= BlipWindow)
+            {
+                blips.Add(m.MonitorId); // keeps its original _presentSinceUtc, so repeated flapping stays a blip
+            }
+            else
+            {
+                _presentSinceUtc[m.MonitorId] = now;
+            }
+        }
+
+        foreach (var m in disconnected)
+        {
+            if (_presentSinceUtc.TryGetValue(m.MonitorId, out var since) && now - since >= BlipWindow)
+            {
+                _stableVanishedAtUtc[m.MonitorId] = now;
+            }
+        }
+
+        return blips;
+    }
 
     /// <summary>
     /// Evalúa cambios físicos (conexión/encendido y desconexión/apagado) y dispara o revierte reglas.
@@ -82,7 +151,11 @@ public sealed class RuleEngine
                 return false;
             }
 
-            var currentMonitors = _displayService.GetMonitors(includeModes: false);
+            if (!TryReadMonitors(out var currentMonitors))
+            {
+                return false; // Keep the baseline: a failed query says nothing about the physical monitors
+            }
+
             if (MergeKnownMonitors(config, currentMonitors))
             {
                 KnownMonitorsUpdated?.Invoke(this, EventArgs.Empty);
@@ -109,10 +182,13 @@ public sealed class RuleEngine
 
             // Update baseline immediately so subsequent events diff accurately
             _knownPhysicalMonitors = currentPhysical;
+            var blips = TrackPresence(newlyConnected, newlyDisconnected);
 
             foreach (var m in newlyConnected)
             {
-                _logger.Log(ActivityLevel.Info, "Hardware", $"Pantalla encendida/conectada: {m.FriendlyName} ({m.OutputTechnology}).");
+                _logger.Log(ActivityLevel.Info, "Hardware", blips.Contains(m.MonitorId)
+                    ? $"Pantalla de vuelta tras un parpadeo: {m.FriendlyName} ({m.OutputTechnology}); no dispara reglas de encendido."
+                    : $"Pantalla encendida/conectada: {m.FriendlyName} ({m.OutputTechnology}).");
             }
 
             foreach (var m in newlyDisconnected)
@@ -194,6 +270,9 @@ public sealed class RuleEngine
 
                     if (revertProfile is not null)
                     {
+                        // This disconnect undid the rule, so if the monitor returns the rule must be able to fire again
+                        _stableVanishedAtUtc.Remove(disconnected.MonitorId);
+
                         _logger.Log(ActivityLevel.Info, "Motor de Reglas",
                             $"Revirtiendo regla '{rule.Name}' → aplicando '{revertProfile.Name}'.");
                         var revRes = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
@@ -201,14 +280,15 @@ public sealed class RuleEngine
                     }
                 }
 
-                // 2. Check MonitorConnected trigger rules
+                // 2. Check MonitorConnected trigger rules (ignoring monitors that merely blinked)
+                var genuinelyConnected = newlyConnected.Where(m => !blips.Contains(m.MonitorId)).ToList();
                 foreach (var rule in enabledRules.Where(r => r.TriggerEvent == RuleTriggerEvent.MonitorConnected))
                 {
                     var triggerMatch = MonitorMatchResolver.FindMonitorForTarget(
                         rule.TriggerMonitorId,
                         rule.TriggerEdidManufactureId,
                         rule.TriggerEdidProductCodeId,
-                        newlyConnected,
+                        genuinelyConnected,
                         allLiveContext: currentPhysical.Values.ToList());
 
                     if (triggerMatch is null) continue;

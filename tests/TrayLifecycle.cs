@@ -54,6 +54,8 @@ public partial class App
                     throw new InvalidOperationException("Main window should not exist yet.");
             }
 
+            await VerifyTrayIconRecoveryAsync();
+
             var originalLanguage = Loc.ConfiguredLanguage;
             foreach (var language in new[] { AppLanguage.Spanish, AppLanguage.English })
             {
@@ -80,6 +82,61 @@ public partial class App
             ExitApplication();
         }
     }
+
+    private static async Task VerifyTrayIconRecoveryAsync()
+    {
+        var host = Controller.HostWindow;
+        await WaitForAsync(() => TrayIconExists(host.Handle), "initial tray icon");
+
+        // Explorer restart: the icon is gone and the shell announces the new taskbar.
+        RemoveTrayIcon(host.Handle);
+        PostMessageW(host.Handle, RegisterWindowMessageW("TaskbarCreated"), IntPtr.Zero, IntPtr.Zero);
+        await WaitForAsync(() => TrayIconExists(host.Handle), "tray icon after TaskbarCreated");
+
+        // The same message arrives on DPI changes while the icon still exists. It must stay usable.
+        host.AddTrayIconWithRetry();
+        if (!host.IsTrayIconAdded) throw new InvalidOperationException("Existing tray icon was reported as missing.");
+
+        // Early logon: the taskbar rejects the icon at first and the timer adds it later.
+        RemoveTrayIcon(host.Handle);
+        host.ScheduleTrayRetry();
+        await WaitForAsync(() => TrayIconExists(host.Handle), "tray icon after retry");
+    }
+
+    private static bool TrayIconExists(IntPtr hwnd)
+    {
+        var id = new NotifyIconIdentifier
+        {
+            Size = (uint)System.Runtime.InteropServices.Marshal.SizeOf<NotifyIconIdentifier>(),
+            Hwnd = hwnd,
+            Id = Win32HostWindow.TrayIconId
+        };
+        return Shell_NotifyIconGetRect(ref id, out _) == 0;
+    }
+
+    private static void RemoveTrayIcon(IntPtr hwnd)
+    {
+        Controller.HostWindow.RemoveTrayIcon();
+        if (TrayIconExists(hwnd)) throw new InvalidOperationException("Tray icon could not be removed for the test.");
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public uint Size;
+        public IntPtr Hwnd;
+        public uint Id;
+        public Guid Guid;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct IconRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    [System.Runtime.InteropServices.DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier identifier, out IconRect rect);
 
     private async Task VerifyBannersAsync()
     {

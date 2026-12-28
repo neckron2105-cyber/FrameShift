@@ -49,6 +49,16 @@ public sealed class AppController : IDisposable
     public event EventHandler? OpenMainWindowRequested;
     public event EventHandler? ExitAppRequested;
 
+    private readonly bool _configLoadProblem;
+    private readonly bool _configRecovered;
+
+    /// <summary>Aviso para el usuario si config.json no se pudo leer al arrancar; null si todo fue bien.</summary>
+    public (string Title, string Message)? ConfigLoadWarning => !_configLoadProblem
+        ? null
+        : _configRecovered
+            ? (Loc.T("Shell.ConfigRecoveredTitle"), Loc.T("Shell.ConfigRecovered"))
+            : (Loc.T("Shell.ConfigUnreadableTitle"), Loc.T("Shell.ConfigUnreadable"));
+
     public AppController(DispatcherQueue dispatcher, bool startMinimized = false,
         IConfigStore? configStore = null, IXInputService? xInputService = null)
     {
@@ -81,11 +91,18 @@ public sealed class AppController : IDisposable
         HostWindow = new Win32HostWindow();
 
         Config = ConfigStore.Load();
-        if (ConfigStore.LastLoadFailed)
+        if (ConfigStore.LastLoadRecoveredFromBackup)
+        {
+            Logger.Log(ActivityLevel.Warning, "Configuración",
+                $"No se pudo leer config.json ({ConfigStore.LastLoadError}). Se cargó el último respaldo (config.json.bak); el archivo original se conserva.");
+        }
+        else if (ConfigStore.LastLoadFailed)
         {
             Logger.Log(ActivityLevel.Error, "Configuración",
-                $"No se pudo leer config.json ({ConfigStore.LastLoadError}). Se creó un respaldo .corrupt y se evitará sobrescribir el archivo automáticamente.");
+                $"No se pudo leer config.json ({ConfigStore.LastLoadError}) ni un respaldo válido. El archivo original se conserva y no se sobrescribirá automáticamente.");
         }
+        _configLoadProblem = ConfigStore.LastLoadFailed || ConfigStore.LastLoadRecoveredFromBackup;
+        _configRecovered = ConfigStore.LastLoadRecoveredFromBackup;
         ProfileApplier.ProtectWindowsDisplaySettings = Config.Settings.ProtectWindowsDisplaySettings;
         ProfileApplier.RememberWindowPositions = Config.Settings.RememberWindowPositions;
 
@@ -96,6 +113,12 @@ public sealed class AppController : IDisposable
 
         // Register tray icon & global hotkeys IMMEDIATELY so the service is responsive in milliseconds!
         SyncHostBindings();
+
+        // Without a visible window the tray is the only place to warn; MainWindow shows its own notice when it opens
+        if (startMinimized && ConfigLoadWarning is { } warning)
+        {
+            HostWindow.ShowBalloonNotification(warning.Title, warning.Message);
+        }
 
         ThemeService.ThemeChanged += (_, isLight) =>
         {
@@ -360,7 +383,10 @@ public sealed class AppController : IDisposable
 
     public void RefreshDevices(bool includeModes = true)
     {
-        CurrentMonitors = DisplayService.GetMonitors(includeModes);
+        if (DisplayService.TryGetMonitors(includeModes, out var monitors))
+        {
+            CurrentMonitors = monitors; // On a failed query keep the last known state instead of showing "no displays"
+        }
         CurrentAudioDevices = AudioService.GetPlaybackDevices();
         if (RuleEngine.MergeKnownMonitors(Config, CurrentMonitors) && !ConfigStore.LastLoadFailed)
         {
@@ -1043,7 +1069,7 @@ public sealed class AppController : IDisposable
                 failedHotkeys = HostWindow.RegisterProfileHotkeys(Config.Profiles, fb);
                 if (HostWindow.IsQuickSwitchHotkeyRegistered)
                 {
-                    ConfigStore.Save(Config);
+                    if (!ConfigStore.LastLoadFailed) ConfigStore.Save(Config);
                     Logger.Log(ActivityLevel.Info, "Atajos",
                         $"Ctrl + Alt + M estaba en uso por otra app; selector rápido reasignado automáticamente a '{fb.DisplayText}'.");
                     break;

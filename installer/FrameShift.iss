@@ -64,3 +64,40 @@ Filename: "{app}\FrameShift.exe"; Description: "{cm:LaunchProgram,FrameShift}"; 
 [UninstallRun]
 ; Closes this copy if it is open and removes its Windows startup entry
 Filename: "{app}\FrameShift.exe"; Parameters: "--uninstall-cleanup"; RunOnceId: "Cleanup"
+
+#ifdef OldStartupCode
+[Code]
+function PointsToThisInstall(const Command: String): Boolean;
+begin
+  Result := Pos(Lowercase(AddBackslash(ExpandConstant('{app}'))), Lowercase(Command)) > 0;
+end;
+
+// FrameShift registers its own logon startup at runtime (scheduled task, or the Run key as a fallback).
+// Remove it only if it starts this copy: a portable FrameShift may be using the same entry.
+procedure RemoveStartupEntries();
+var
+  Service, Folder, Task: Variant;
+  RunCommand: String;
+begin
+  try
+    Service := CreateOleObject('Schedule.Service');
+    Service.Connect();
+    Folder := Service.GetFolder('\');
+    Task := Folder.GetTask('FrameShift');
+    if PointsToThisInstall(Task.Definition.Actions.Item(1).Path) then
+      Folder.DeleteTask('FrameShift', 0);
+  except
+    Log('No startup task removed: ' + GetExceptionMessage);
+  end;
+
+  if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FrameShift', RunCommand) then
+    if PointsToThisInstall(RunCommand) then
+      RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'FrameShift');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usUninstall then
+    RemoveStartupEntries();
+end;
+#endif

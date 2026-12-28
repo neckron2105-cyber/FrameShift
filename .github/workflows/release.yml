@@ -108,12 +108,22 @@ jobs:
             throw "Inno Setup compilation failed with exit code $LASTEXITCODE."
           }
 
+          # TEMPORARY: compares what makes Microsoft Defender flag the installer. Never merge.
+          $previous = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $previous)) { throw 'The runner has no preinstalled Inno Setup.' }
+          & $iscc "/DOldStartupCode" "/DMyAppVersion=$($env:BUILD_VERSION)" "/DAppSourceDir=$absAppDir" "/DOutputDir=$absOutDir" "/DOutputBaseName=$setupBase-B" "installer/FrameShift.iss"
+          if ($LASTEXITCODE -ne 0) { throw 'Variant B failed.' }
+          & $previous "/DMyAppVersion=$($env:BUILD_VERSION)" "/DAppSourceDir=$absAppDir" "/DOutputDir=$absOutDir" "/DOutputBaseName=$setupBase-C" "installer/FrameShift.iss"
+          if ($LASTEXITCODE -ne 0) { throw 'Variant C failed.' }
+
           $setupPath = Join-Path "release-artifacts" $setupName
           $setupHash = (Get-FileHash -Path $setupPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $zipHash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           @(
             "$setupHash  $setupName",
-            "$zipHash  $zipName"
+            "$zipHash  $zipName",
+            "$((Get-FileHash "release-artifacts/$setupBase-B.exe" -Algorithm SHA256).Hash.ToLowerInvariant())  $setupBase-B.exe",
+            "$((Get-FileHash "release-artifacts/$setupBase-C.exe" -Algorithm SHA256).Hash.ToLowerInvariant())  $setupBase-C.exe"
           ) | Out-File -FilePath "release-artifacts/SHA256SUMS.txt" -Encoding ascii
 
           "zip_name=$zipName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
@@ -126,6 +136,41 @@ jobs:
           path: release-artifacts/*
           if-no-files-found: error
           retention-days: 14
+
+  test-variants:
+    needs: build-and-verify
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: ['', '-B', '-C']
+    steps:
+      - name: Checkout repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git clone --depth 1 --no-checkout "https://x-access-token:$($env:GH_TOKEN)@github.com/$($env:REPO).git" .
+          git fetch --depth 1 origin $env:TARGET_SHA
+          git checkout --detach FETCH_HEAD
+          git remote set-url origin "https://github.com/$($env:REPO).git"
+      - name: Download the variants
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-artifacts
+          path: release-artifacts
+      - name: Install, update and uninstall
+        shell: pwsh
+        env:
+          VARIANT: ${{ matrix.variant }}
+          TAG: ${{ needs.build-and-verify.outputs.tag }}
+        run: ./tests/Test-Installer.ps1 -SetupPath "release-artifacts/FrameShift-Setup-$($env:TAG)-win-x64$($env:VARIANT).exe"
 
   publish-release:
     needs: build-and-verify

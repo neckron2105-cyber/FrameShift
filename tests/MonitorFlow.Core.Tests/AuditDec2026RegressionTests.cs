@@ -780,4 +780,27 @@ public sealed class AuditDec2026RegressionTests
         Assert.False(await engine.PollAsync(config));
         Assert.Equal("game", applier.ActiveProfileId);
     }
+
+    [Fact]
+    public void GamingModeService_DetectsLocalizedSteamBigPictureWindows_AndRejectsNonSteamBrowsers()
+    {
+        // Localized Steam Big Picture windows MUST be recognized
+        Assert.True(GamingModeService.IsSteamBigPictureWindow("Steam Big Picture Mode", "steamwebhelper"));
+        Assert.True(GamingModeService.IsSteamBigPictureWindow("Modo Big Picture de Steam", "steamwebhelper"));
+        Assert.True(GamingModeService.IsSteamBigPictureWindow("Mode Big Picture de Steam", "steamwebhelper"));
+        Assert.True(GamingModeService.IsSteamBigPictureWindow("Steam-Big-Picture-Modus", "steam"));
+
+        // Non-Steam browser or chat windows mentioning Big Picture MUST NOT trigger Console Mode
+        Assert.False(GamingModeService.IsSteamBigPictureWindow("Modo Big Picture de Steam - Google Chrome", "chrome"));
+        Assert.False(GamingModeService.IsSteamBigPictureWindow("Steam Big Picture guide", "msedge"));
+        Assert.False(GamingModeService.IsSteamBigPictureWindow("Steam", "steamwebhelper"));
+        Assert.False(GamingModeService.IsSteamBigPictureWindow(null, "steamwebhelper"));
+    }
+
+    [Fact]
+    public void XInputButtons_DPadLeftAndRight_MatchXInputSpecBitmasks()
+    {
+        Assert.Equal((ushort)0x0004, (ushort)XInputButtons.DPadLeft);
+        Assert.Equal((ushort)0x0008, (ushort)XInputButtons.DPadRight);
+    }
 }

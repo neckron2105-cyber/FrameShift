@@ -8,6 +8,8 @@ namespace MonitorFlow.Core.Services;
 public enum XInputButtons : ushort
 {
     None = 0,
+    DPadLeft = XINPUT_GAMEPAD_DPAD_LEFT,
+    DPadRight = XINPUT_GAMEPAD_DPAD_RIGHT,
     Start = XINPUT_GAMEPAD_START,
     Back = XINPUT_GAMEPAD_BACK,
     LeftShoulder = XINPUT_GAMEPAD_LEFT_SHOULDER,
@@ -262,6 +264,8 @@ public sealed class XInputService : IXInputService
                 if (slot < gamepads.Count)
                 {
                     var reading = gamepads[slot].GetCurrentReading();
+                    if (reading.Buttons.HasFlag(GamepadButtons.DPadLeft)) buttons |= XInputButtons.DPadLeft;
+                    if (reading.Buttons.HasFlag(GamepadButtons.DPadRight)) buttons |= XInputButtons.DPadRight;
                     if (reading.Buttons.HasFlag(GamepadButtons.A)) buttons |= XInputButtons.A;
                     if (reading.Buttons.HasFlag(GamepadButtons.B)) buttons |= XInputButtons.B;
                     if (reading.Buttons.HasFlag(GamepadButtons.Menu)) buttons |= XInputButtons.Start;
@@ -355,6 +359,19 @@ public sealed class XInputService : IXInputService
         if (btnCount > 8 && buttons[8]) mapped |= XInputButtons.Back;          // Share / Create
         if (btnCount > 9 && buttons[9]) mapped |= XInputButtons.Start;         // Options
         if (btnCount > 12 && buttons[12]) mapped |= XInputButtons.Guide;       // PS Home button
+
+        if (switches.Length > 0)
+        {
+            var hat = switches[0];
+            if (hat is GameControllerSwitchPosition.Left or GameControllerSwitchPosition.UpLeft or GameControllerSwitchPosition.DownLeft)
+            {
+                mapped |= XInputButtons.DPadLeft;
+            }
+            else if (hat is GameControllerSwitchPosition.Right or GameControllerSwitchPosition.UpRight or GameControllerSwitchPosition.DownRight)
+            {
+                mapped |= XInputButtons.DPadRight;
+            }
+        }
         return mapped;
     }
 

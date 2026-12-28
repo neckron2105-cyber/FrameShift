@@ -151,6 +151,16 @@ public sealed class XInputCoordinatorTests
         return (xinput, display, applier, coord, config);
     }
 
+    /// <summary>The displays go back once the controller has been off long enough not to be a dropout.</summary>
+    private static async Task<bool> PollUntilDisconnectIsFinalAsync(XInputCoordinator coord, AppConfig config)
+    {
+        var now = coord.UtcNowProvider();
+        coord.UtcNowProvider = () => now;
+        Assert.False(await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
+        now = now.AddSeconds(11);
+        return await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+    }
+
     [Fact]
     public async Task ConnectingController_PromptsUser_AndSwitchesToTvWhenConfirmed_ThenRevertsOnDisconnect()
     {
@@ -175,7 +185,7 @@ public sealed class XInputCoordinatorTests
 
         // Disconnect controller #1 -> should automatically revert to Modo Trabajo
         xinput.Connected.Clear();
-        bool reverted = await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+        bool reverted = await PollUntilDisconnectIsFinalAsync(coord, config);
 
         Assert.True(reverted);
         Assert.Equal("work", applier.ActiveProfileId);
@@ -379,7 +389,7 @@ public sealed class XInputCoordinatorTests
         // 3. Disconnect all controllers (reverts to "work"), then connect Xbox Sala FIRST -> now routes to "Modo Sala TV"!
         xinput.Controllers.Clear();
         xinput.Connected.Clear();
-        Assert.True(await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
+        Assert.True(await PollUntilDisconnectIsFinalAsync(coord, config));
         Assert.Equal("work", applier.ActiveProfileId);
 
         xinput.Controllers.Add(xboxPad);
@@ -428,7 +438,7 @@ public sealed class XInputCoordinatorTests
         // User exits game and turns off controller on desktop -> NOW it reverts cleanly to Modo Trabajo!
         gameDet.InGame = false;
         xinput.Connected.Clear();
-        bool revertedAfterGame = await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+        bool revertedAfterGame = await PollUntilDisconnectIsFinalAsync(coord, config);
 
         Assert.True(revertedAfterGame);
         Assert.Equal("work", applier.ActiveProfileId);
@@ -596,7 +606,7 @@ public sealed class XInputCoordinatorTests
         // 2. Power off controller -> applies specific revert profile "work"!
         xinput.Controllers.Clear();
         xinput.Connected.Clear();
-        bool reverted = await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null));
+        bool reverted = await PollUntilDisconnectIsFinalAsync(coord, config);
 
         Assert.True(reverted);
         Assert.Equal("work", applier.ActiveProfileId);
@@ -610,7 +620,7 @@ public sealed class XInputCoordinatorTests
 
         xinput.Controllers.Clear();
         xinput.Connected.Clear();
-        Assert.False(await coord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
+        Assert.False(await PollUntilDisconnectIsFinalAsync(coord, config));
         Assert.Equal("tv", applier.ActiveProfileId);
     }
 

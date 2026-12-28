@@ -84,7 +84,7 @@ Cada **Perfil** agrupa topología de pantallas, sobrescritura opcional de resolu
 ### Disparador por control (Xbox XInput y PlayStation DS4 / DualSense)
 Enciende tu control desde el sofá y pasa a la TV sin tocar ratón ni teclado:
 
-- **Confirmación segura de 2 segundos:** Al conectar un control, aparece un selector flotante sutil. Pulsa **`LB + RB + View`** para alternar perfiles, **mantén `A` / `✕` durante 2 segundos** para confirmar o pulsa **`B` / `○`** para cancelar.
+- **Confirmación segura de 2 segundos:** Al conectar un control, aparece un selector flotante sutil. Pulsa **`←` / `→`** (cruceta, o stick izquierdo en controles Xbox) o **`LB + RB + View`** para cambiar de perfil, **mantén `A` / `✕` durante 2 segundos** para confirmar o pulsa **`B` / `○`** para cancelar.
 
 <p align="center">
   <img src="images/controller-prompt-es.png" alt="Confirmación con control Xbox" width="415" />
@@ -92,12 +92,13 @@ Enciende tu control desde el sofá y pasa a la TV sin tocar ratón ni teclado:
   <img src="images/controller-auto-es.png" alt="Cambio automático con control PlayStation" width="415" />
 </p>
 
-- **Cambio automático.** Tienes 5 segundos para cancelar con `B` o `○`. Si desconectas el control durante la cuenta regresiva, se cancela el cambio.
+- **Cambio automático.** Tienes 5 segundos para cancelar con `B` o `○`. Si desconectas el control durante la cuenta regresiva, se cancela el cambio. Si la TV todavía está apagada, FrameShift la espera hasta 2 minutos.
+- **Vuelta.** Al apagar el control vuelves a donde empezaste, si elegiste restaurar. Mantén Home para apagarlo y volver al momento; si se desconecta de otra forma, FrameShift espera 10 segundos por si fue un corte.
 - **Perfiles por control individual (`+ Assign controller`):**
   - Asigna un perfil diferente a cada mando (por ejemplo: control Xbox → `Modo Sala` en modo **Automatic (no prompt)**; 8BitDo / PlayStation → `Modo juego` con **Ask to confirm (2s)**).
   - Configura qué hacer al apagar ese mando: *No hacer nada*, *Restaurar el perfil anterior* o *Cambiar a un perfil concreto*.
 - **Protecciones para uso real:**
-  - **Protección contra batería agotada en medio de un juego:** Mantiene la pantalla activa si el control se desconecta mientras estás en un juego en pantalla completa o vista consola.
+  - **Protección contra batería agotada en medio de un juego:** Mantiene la pantalla activa si el control se desconecta mientras estás en un juego en pantalla completa o vista consola, y vuelve unos 10 segundos después de cerrarlos.
   - **Bloqueo multi-control:** Si el Control 1 ya activó su perfil y sigue conectado, encender un segundo mando no secuestra la sesión.
   - **Filtro del botón Xbox Home:** Mantener presionado el botón Home para apagar el control no vuelve a mostrar la ventana de conexión.
 

@@ -96,19 +96,21 @@ public sealed class ReliabilityAuditTests : IDisposable
     }
 
     [Fact]
-    public async Task ConfigLockedForAnInstant_LoadsNormally()
+    public void ConfigLockedForAnInstant_LoadsNormally()
     {
         new ConfigStore(ConfigPath).Save(ConfigWithProfile("Trabajo"));
         var store = new ConfigStore(ConfigPath);
 
         var locked = new FileStream(ConfigPath, FileMode.Open, FileAccess.Read, FileShare.None);
-        var release = Task.Run(async () =>
+        // Its own thread: with few cores, the other tests can keep the thread pool busy for longer than the retries last
+        var release = new Thread(() =>
         {
-            await Task.Delay(150);
+            Thread.Sleep(150);
             locked.Dispose();
         });
+        release.Start();
         var config = store.Load();
-        await release;
+        release.Join();
 
         Assert.False(store.LastLoadFailed);
         Assert.False(store.LastLoadRecoveredFromBackup);

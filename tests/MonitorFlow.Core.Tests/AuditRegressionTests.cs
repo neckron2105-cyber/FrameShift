@@ -300,7 +300,7 @@ public sealed class AuditRegressionTests
         Assert.False(await coord.PollAsync(config));
         Assert.Equal("game", applier.ActiveProfileId);
 
-        now = now.AddSeconds(10);
+        now = now.AddSeconds(15);
         Assert.True(await coord.PollAsync(config));
         Assert.Equal("work", applier.ActiveProfileId);
     }
@@ -360,6 +360,8 @@ public sealed class AuditRegressionTests
 
         // Controller disconnects -> MUST keep "manual"!
         xinput.Slots.Clear();
+        Assert.False(await xcoord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
+        xcoord.UtcNowProvider = () => DateTimeOffset.UtcNow.AddSeconds(11); // Long enough not to be a dropout
         Assert.False(await xcoord.PollAsync(config, (_, _) => Task.FromResult<DisplayProfile?>(null)));
         Assert.Equal("manual", applier.ActiveProfileId);
     }

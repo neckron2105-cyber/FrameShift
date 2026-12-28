@@ -64,8 +64,8 @@
 
 ### Xbox (XInput) & PlayStation (DS4 / DualSense) Gamepad Support
 - **Per-controller profiles.** Automatic switching gives you 5 seconds to cancel. Choose what happens when each controller disconnects.
-- **Desktop selector.** Preview displays and audio, cycle profiles with `LB + RB + View` or click the counter to open the list. Hold `A` or `✕` for 2 seconds to confirm.
-- **Smart Real-World Guards:** Mid-game battery-death revert protection, multi-controller conflict locking (a second controller connecting will not hijack the active gaming session), and Xbox Home long-press power-off filtering.
+- **Desktop selector.** Preview displays and audio, change profile with `←` / `→` or `LB + RB + View`, or click the counter to open the list. Hold `A` or `✕` for 2 seconds to confirm.
+- **Smart Real-World Guards:** Short dropouts ignored, mid-game battery-death revert protection, multi-controller conflict locking (a second controller connecting will not hijack the active gaming session), and Xbox Home long-press power-off filtering.
 
 ### Native Design & Resilience
 - **Graphite Pro & Studio Daylight UI:** Dark, Light, and System themes, live English / Spanish localization, custom vector icons, dynamic wallpaper accent extraction, and **Exo 2** typography.

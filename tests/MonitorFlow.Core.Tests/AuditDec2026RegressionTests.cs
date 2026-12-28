@@ -362,6 +362,8 @@ public sealed class AuditDec2026RegressionTests
         // Disconnect controller -> MUST restore pre-switch snapshot (DESK + headphones), NEVER unrelatedProfile!
         xinput.Slots.Clear();
         xinput.Controllers.Clear();
+        await coord.PollAsync(config, (req, _) => Task.FromResult<DisplayProfile?>(null));
+        coord.UtcNowProvider = () => DateTimeOffset.UtcNow.AddSeconds(11); // Long enough not to be a dropout
         bool reverted = await coord.PollAsync(config, (req, _) => Task.FromResult<DisplayProfile?>(null));
 
         Assert.True(reverted);
@@ -488,6 +490,8 @@ public sealed class AuditDec2026RegressionTests
 
         xinput.Slots.Clear();
         xinput.Controllers.Clear();
+        await coord.PollAsync(config, (req, _) => Task.FromResult<DisplayProfile?>(null));
+        coord.UtcNowProvider = () => DateTimeOffset.UtcNow.AddSeconds(11); // Long enough not to be a dropout
         bool reverted = await coord.PollAsync(config, (req, _) => Task.FromResult<DisplayProfile?>(null));
 
         Assert.False(reverted);

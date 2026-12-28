@@ -214,7 +214,7 @@ public sealed class ProcessRuleEngine
                     _lastRunningProcesses.Remove(procKey);
                     _logger.Log(ActivityLevel.Info, Lang.T("Reglas por App", "App rules"),
                         Lang.T($"'{procKey}' cerrado → restaurando perfil '{revertProfile.Name}'.", $"'{procKey}' closed → restoring profile '{revertProfile.Name}'."));
-                    await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
+                    await _profileApplier.RestoreAsync(revertProfile, isCapturedState: ReferenceEquals(revertProfile, snapshot.CapturedProfile), ct);
                     return true;
                 }
             }

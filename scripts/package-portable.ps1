@@ -48,12 +48,13 @@ if ($LASTEXITCODE -ne 0) {
 # Remove debug symbol files and unused WindowsAppSDK localization folders so app\ stays lean
 Get-ChildItem -Path $appDir -Filter *.pdb -File -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 
-$keepDirs = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($d in @("Assets", "en-us", "en-GB", "es-ES", "es-MX")) {
-    [void]$keepDirs.Add($d)
-}
-
-Get-ChildItem -Path $appDir -Directory | Where-Object { -not $keepDirs.Contains($_.Name) } | ForEach-Object {
+# Language folders only hold .mui files. Any other folder is needed at run time: without
+# Microsoft.UI.Xaml\Assets, drop-down lists and tooltips have no background.
+$keepLanguages = @("en-us", "en-GB", "es-ES", "es-MX")
+Get-ChildItem -Path $appDir -Directory | Where-Object {
+    $_.Name -notin $keepLanguages -and
+    -not (Get-ChildItem -Path $_.FullName -File -Recurse | Where-Object Extension -ne ".mui")
+} | ForEach-Object {
     Remove-Item -Recurse -Force $_.FullName -ErrorAction SilentlyContinue
 }
 

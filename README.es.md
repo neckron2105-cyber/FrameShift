@@ -64,8 +64,8 @@
 
 ### Controles Xbox (XInput) y PlayStation (DS4 / DualSense)
 - **Perfiles por control.** El cambio automático deja 5 segundos para cancelar. Puedes elegir qué hacer cuando se desconecta cada control.
-- **Selector de escritorio.** Revisa las pantallas y el audio, cambia de perfil con `LB + RB + View` o abre la lista desde el contador. Mantén `A` o `✕` durante 2 segundos para confirmar.
-- **Protecciones reales de uso diario:** Protección contra descarga de batería en medio de un juego, bloqueo multi-control (un segundo mando no interrumpe la sesión del primero) y filtro al apagar un mando Xbox manteniendo presionado el botón Home.
+- **Selector de escritorio.** Revisa las pantallas y el audio, cambia de perfil con `←` / `→` o `LB + RB + View`, o abre la lista desde el contador. Mantén `A` o `✕` durante 2 segundos para confirmar.
+- **Protecciones reales de uso diario:** Cortes breves ignorados, protección contra descarga de batería en medio de un juego, bloqueo multi-control (un segundo mando no interrumpe la sesión del primero) y filtro al apagar un mando Xbox manteniendo presionado el botón Home.
 
 ### Diseño nativo y resiliencia
 - **Interfaz Graphite Pro y Studio Daylight:** Tema oscuro, claro o del sistema, cambio de idioma en vivo (Español / Inglés), íconos vectoriales propios, acento dinámico extraído del fondo de pantalla y tipografía **Exo 2**.

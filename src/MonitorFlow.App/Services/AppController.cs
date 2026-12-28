@@ -88,7 +88,8 @@ public sealed class AppController : IDisposable
         RuleEngine = new RuleEngine(DisplayService, AudioService, ProfileApplier, Logger);
         ProcessRuleEngine = new ProcessRuleEngine(ProcessService, DisplayService, AudioService, ProfileApplier, Logger);
         XInputCoordinator = new XInputCoordinator(XInputService, DisplayService, AudioService, ProfileApplier, Logger, gameDetection, GamingModeService);
-        GamingModeCoordinator = new GamingModeCoordinator(GamingModeService, DisplayService, AudioService, ProfileApplier, Logger);
+        GamingModeCoordinator = new GamingModeCoordinator(GamingModeService, DisplayService, AudioService, ProfileApplier, Logger, gameDetection);
+        XInputCoordinator.ConsoleModeOwnsProfile = () => GamingModeCoordinator.IsSwitchedByGamingMode;
         HostWindow = new Win32HostWindow();
 
         Config = ConfigStore.Load();
@@ -1029,10 +1030,14 @@ public sealed class AppController : IDisposable
         {
             while (await _pollTimer.WaitForNextTickAsync(ct))
             {
-                if (!Config.Settings.AutomationEnabled || ProfileApplier.IsApplying) continue;
+                if (ProfileApplier.IsApplying) continue;
 
                 try
                 {
+                    // Part of the profile that was already applied, so it also runs with automation paused
+                    if (ProfileApplier.IsPendingAudioReady()) await RetryPendingAudioAsync();
+                    if (!Config.Settings.AutomationEnabled) continue;
+
                     bool triggered = await RuleEngine.EvaluateHardwareChangeAsync(Config, ct);
                     bool procTriggered = await ProcessRuleEngine.PollAsync(Config, ct);
                     if (triggered || procTriggered)

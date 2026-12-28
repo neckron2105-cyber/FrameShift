@@ -34,7 +34,8 @@ public sealed class GamingModeService : IGamingModeService
         "XboxApp"
     };
 
-    private volatile bool _xboxViewActive;
+    private bool _xboxViewActive;
+    private IntPtr _xboxWindow;
 
     public GamingModeService(IGameDetectionService? _ = null)
     {
@@ -94,8 +95,7 @@ public sealed class GamingModeService : IGamingModeService
         {
             EnumWindows((hwnd, _) =>
             {
-                if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) return true;
-                if (DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0) return true;
+                if (!IsWindowShown(hwnd)) return true;
 
                 var sb = new StringBuilder(128);
                 if (GetWindowTextW(hwnd, sb, sb.Capacity) > 0)
@@ -123,27 +123,36 @@ public sealed class GamingModeService : IGamingModeService
 
     private bool IsXboxGameModeViewActive()
     {
+        bool active = false;
         try
         {
             IntPtr fg = GetForegroundWindow();
-            if (fg == IntPtr.Zero) return false;
+            uint pid = 0;
+            if (fg != IntPtr.Zero) GetWindowThreadProcessId(fg, out pid);
+            string? procName = pid != 0 ? TryGetProcessName((int)pid) : null;
+            if (!string.IsNullOrWhiteSpace(procName))
+            {
+                var title = new StringBuilder(128);
+                GetWindowTextW(fg, title, title.Capacity);
+                active = IsXboxConsoleView(procName, title.ToString(), () => IsWindowCoveringMostOfMonitor(fg), _xboxViewActive);
+                if (active && !string.Equals(procName, "GameBar", StringComparison.OrdinalIgnoreCase)) _xboxWindow = fg;
+            }
 
-            GetWindowThreadProcessId(fg, out uint pid);
-            if (pid == 0) return false;
-
-            string? procName = TryGetProcessName((int)pid);
-            if (string.IsNullOrWhiteSpace(procName)) return false;
-
-            var title = new StringBuilder(128);
-            GetWindowTextW(fg, title, title.Capacity);
-
-            _xboxViewActive = IsXboxConsoleView(procName, title.ToString(), () => IsWindowCoveringMostOfMonitor(fg), _xboxViewActive);
-            return _xboxViewActive;
+            // A game or its launcher in front of the app doesn't close the console view, same as Big Picture
+            if (!active && _xboxViewActive)
+            {
+                active = IsWindowShown(_xboxWindow) && IsWindowCoveringMostOfMonitor(_xboxWindow);
+            }
         }
         catch { }
 
-        return false;
+        _xboxViewActive = active;
+        return active;
     }
+
+    private static bool IsWindowShown(IntPtr hwnd) =>
+        IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+        !(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, out int cloaked, sizeof(int)) == 0 && cloaked != 0);
 
     /// <summary>
     /// Decide si la ventana en primer plano es la vista consola de Xbox. Requiere que la app ocupe casi toda la pantalla,
@@ -257,11 +266,18 @@ public sealed class ConsoleViewChangedEventArgs : EventArgs
 /// </summary>
 public sealed class GamingModeCoordinator
 {
+    private const int MaxRevertAttempts = 3;
+    // Steam and Xbox hide or recreate their window for a moment, for example when the displays change
+    private static readonly TimeSpan ExitDelay = TimeSpan.FromSeconds(3);
+    // A TV turned on together with Big Picture takes a while to show up
+    private static readonly TimeSpan DisplayWait = TimeSpan.FromMinutes(2);
+
     private readonly IGamingModeService _gamingModeService;
     private readonly IDisplayService _displayService;
     private readonly IAudioService _audioService;
     private readonly ProfileApplier _profileApplier;
     private readonly IActivityLogger _logger;
+    private readonly IGameDetectionService? _gameDetectionService;
     private readonly SemaphoreSlim _pollLock = new(1, 1);
 
     private ActiveConsoleView _currentView = ActiveConsoleView.None;
@@ -270,6 +286,11 @@ public sealed class GamingModeCoordinator
     private string? _previousProfileId;
     private DisplayProfile? _previousCapturedSnapshot;
     private string? _appliedTargetProfileId;
+    private DateTimeOffset _lastViewSeenUtc = DateTimeOffset.MinValue;
+    private DateTimeOffset? _waitingForDisplaySinceUtc;
+    private string? _waitingFromProfileId;
+    private bool _revertWaitLogged;
+    private int _revertAttempts;
 
     public ActiveConsoleView CurrentView => _currentView;
     public bool IsConsoleViewActive => _currentView != ActiveConsoleView.None;
@@ -283,13 +304,15 @@ public sealed class GamingModeCoordinator
         IDisplayService displayService,
         IAudioService audioService,
         ProfileApplier profileApplier,
-        IActivityLogger logger)
+        IActivityLogger logger,
+        IGameDetectionService? gameDetectionService = null)
     {
         _gamingModeService = gamingModeService;
         _displayService = displayService;
         _audioService = audioService;
         _profileApplier = profileApplier;
         _logger = logger;
+        _gameDetectionService = gameDetectionService;
     }
 
     /// <summary>
@@ -302,6 +325,21 @@ public sealed class GamingModeCoordinator
         var initial = _gamingModeService.DetectActiveConsoleView(gm.DetectSteamBigPicture, gm.DetectXboxGameMode);
         _currentView = initial;
         _lastProcessedAutomationView = initial;
+        _lastViewSeenUtc = UtcNowProvider();
+    }
+
+    /// <summary>La vista sigue activa mientras haya un juego abierto delante y durante unos segundos después de desaparecer.</summary>
+    private ActiveConsoleView DetectView(GamingModeSettings gm, DateTimeOffset now)
+    {
+        var detected = _gamingModeService.DetectActiveConsoleView(gm.DetectSteamBigPicture, gm.DetectXboxGameMode);
+        if (detected != ActiveConsoleView.None || _currentView == ActiveConsoleView.None)
+        {
+            _lastViewSeenUtc = now;
+            return detected;
+        }
+
+        if (_gameDetectionService?.IsGameOpen() == true) _lastViewSeenUtc = now;
+        return now - _lastViewSeenUtc < ExitDelay ? _currentView : ActiveConsoleView.None;
     }
 
     public async Task<bool> PollAsync(AppConfig config, CancellationToken ct = default)
@@ -314,7 +352,8 @@ public sealed class GamingModeCoordinator
         try
         {
             var gm = config.GamingMode;
-            var detected = _gamingModeService.DetectActiveConsoleView(gm.DetectSteamBigPicture, gm.DetectXboxGameMode);
+            var now = UtcNowProvider();
+            var detected = DetectView(gm, now);
 
             if (detected != _currentView)
             {
@@ -334,9 +373,21 @@ public sealed class GamingModeCoordinator
                 }
             }
 
+            // Leaving the console profile by any other means is a choice: closing the console view has nothing left to undo
+            if (_switchedByGamingMode &&
+                !string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId) &&
+                !string.Equals(_profileApplier.ActiveProfileId, _appliedTargetProfileId, StringComparison.OrdinalIgnoreCase))
+            {
+                _switchedByGamingMode = false;
+                _appliedTargetProfileId = null;
+            }
+
             // No pending automation transition if detected view matches last processed automation state
             if (detected == _lastProcessedAutomationView)
             {
+                _waitingForDisplaySinceUtc = null;
+                _revertWaitLogged = false;
+                _revertAttempts = 0;
                 return false;
             }
 
@@ -352,7 +403,7 @@ public sealed class GamingModeCoordinator
                 return false;
             }
 
-            var elapsed = UtcNowProvider() - _profileApplier.LastAppliedUtc;
+            var elapsed = now - _profileApplier.LastAppliedUtc;
             if (elapsed < TimeSpan.FromMilliseconds(Math.Max(0, config.Settings.CooldownMs)))
             {
                 return false;
@@ -374,6 +425,21 @@ public sealed class GamingModeCoordinator
 
                 if (string.Equals(_profileApplier.ActiveProfileId, target.Id, StringComparison.OrdinalIgnoreCase))
                 {
+                    _lastProcessedAutomationView = detected;
+                    return false;
+                }
+
+                if (IsWaitingForDisplay(target, now))
+                {
+                    return false;
+                }
+
+                if (_waitingForDisplaySinceUtc is not null &&
+                    (!ProfileValidator.HasAvailableEnabledMonitor(target, _displayService.GetMonitors(includeModes: false)) ||
+                     !string.Equals(_waitingFromProfileId, _profileApplier.ActiveProfileId, StringComparison.OrdinalIgnoreCase) ||
+                     _gameDetectionService?.IsGameInForeground() == true))
+                {
+                    // It took too long, another profile was chosen or a game is already running: leave the displays alone
                     _lastProcessedAutomationView = detected;
                     return false;
                 }
@@ -405,49 +471,68 @@ public sealed class GamingModeCoordinator
                 return false;
             }
 
-            // Exited console view -> optional revert (only if still on the profile applied by Gaming Mode)
-            _lastProcessedAutomationView = ActiveConsoleView.None;
-            if (_switchedByGamingMode)
+            // Exited console view -> optional revert.
+            // _lastProcessedAutomationView changes only when it is done, so a display that is still asleep gets another chance.
+            var revertProfile = _switchedByGamingMode && gm.RevertOnExit
+                ? ResolveRevertProfile(config)
+                : null;
+
+            if (revertProfile is null)
             {
-                _switchedByGamingMode = false;
-                string? appliedTargetId = _appliedTargetProfileId;
-                _appliedTargetProfileId = null;
-
-                if (!gm.RevertOnExit)
-                {
-                    return false;
-                }
-
-                if (!string.IsNullOrWhiteSpace(_profileApplier.ActiveProfileId) &&
-                    !string.IsNullOrWhiteSpace(appliedTargetId) &&
-                    !string.Equals(_profileApplier.ActiveProfileId, appliedTargetId, StringComparison.OrdinalIgnoreCase))
-                {
-                    return false;
-                }
-
-                DisplayProfile? revertProfile = null;
-                if (!string.IsNullOrWhiteSpace(gm.RevertProfileId))
-                {
-                    revertProfile = config.Profiles.FirstOrDefault(p => p.Id == gm.RevertProfileId);
-                }
-                if (revertProfile is null && !string.IsNullOrWhiteSpace(_previousProfileId))
-                {
-                    revertProfile = config.Profiles.FirstOrDefault(p => p.Id == _previousProfileId);
-                }
-                revertProfile ??= _previousCapturedSnapshot;
-
-                if (revertProfile is not null)
-                {
-                    var res = await _profileApplier.ApplyProfileAsync(revertProfile, wasAutomatic: true, ct);
-                    return res.Success;
-                }
+                FinishExit();
+                return false;
             }
 
-            return false;
+            if (!ProfileValidator.HasAvailableEnabledMonitor(revertProfile, _displayService.GetMonitors(includeModes: false)))
+            {
+                if (!_revertWaitLogged)
+                {
+                    _revertWaitLogged = true;
+                    _logger.Log(ActivityLevel.Warning, Lang.T("Modo Consola", "Console mode"),
+                        Lang.T($"'{revertProfile.Name}' se restaurará cuando su pantalla esté disponible.", $"'{revertProfile.Name}' will be restored when its display is available."));
+                }
+                return false;
+            }
+
+            var revertResult = await _profileApplier.RestoreAsync(revertProfile, isCapturedState: ReferenceEquals(revertProfile, _previousCapturedSnapshot), ct);
+            if (revertResult.Success || ++_revertAttempts >= MaxRevertAttempts)
+            {
+                FinishExit();
+            }
+            return revertResult.Success;
         }
         finally
         {
             _pollLock.Release();
         }
+    }
+
+    private bool IsWaitingForDisplay(DisplayProfile target, DateTimeOffset now)
+    {
+        if (ProfileValidator.HasAvailableEnabledMonitor(target, _displayService.GetMonitors(includeModes: false))) return false;
+
+        if (_waitingForDisplaySinceUtc is null)
+        {
+            _waitingForDisplaySinceUtc = now;
+            _waitingFromProfileId = _profileApplier.ActiveProfileId;
+            _logger.Log(ActivityLevel.Info, Lang.T("Modo Consola", "Console mode"),
+                Lang.T($"La pantalla de '{target.Name}' está apagada o desconectada. Si se enciende en los próximos {DisplayWait.TotalMinutes:0} minutos, se hará el cambio.", $"The display of '{target.Name}' is off or disconnected. If it turns on in the next {DisplayWait.TotalMinutes:0} minutes, the switch will go ahead."));
+        }
+        return now - _waitingForDisplaySinceUtc <= DisplayWait;
+    }
+
+    private DisplayProfile? ResolveRevertProfile(AppConfig config)
+    {
+        string? explicitId = config.GamingMode.RevertProfileId;
+        return (string.IsNullOrWhiteSpace(explicitId) ? null : config.Profiles.FirstOrDefault(p => p.Id == explicitId))
+            ?? (string.IsNullOrWhiteSpace(_previousProfileId) ? null : config.Profiles.FirstOrDefault(p => p.Id == _previousProfileId))
+            ?? _previousCapturedSnapshot;
+    }
+
+    private void FinishExit()
+    {
+        _lastProcessedAutomationView = ActiveConsoleView.None;
+        _switchedByGamingMode = false;
+        _appliedTargetProfileId = null;
     }
 }

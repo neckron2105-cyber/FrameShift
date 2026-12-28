@@ -15,9 +15,18 @@ All notable changes to **FrameShift** will be documented in this file.
 - **Steam Big Picture is detected when Steam is not in English:** FrameShift now recognizes translated window titles that keep "Big Picture", such as "Modo Big Picture de Steam".
 - **The controller selector no longer takes focus from Steam or the game,** so the controller keeps working while it is open. Mouse clicks still work.
 - **The selector and console banners open on the monitor in use** when you have several.
+- **Turning the controller off always takes you back to where you started,** even if you changed profiles with the controller in between. Before, returning to the desk with the shortcut and then turning the controller off brought the TV back.
+- **Short controller dropouts no longer move the displays or ask again:** The same controller has 10 seconds to come back. Holding Home to turn it off still goes back at once.
+- **The way back is no longer lost.** If the controller turns off during a game or in Big Picture, the displays go back about 10 seconds after both are closed. If the desk monitor is asleep, FrameShift waits for it.
+- **Each controller keeps its profile when Windows changes its ID,** for example on another USB port, and is asked about only once when Windows takes a moment to identify it.
+- **The order in which you turn things on no longer matters:** If the TV is still off, the automatic switch waits for it for up to 2 minutes. This also applies to Big Picture and the Xbox app.
+- **Connecting a controller no longer interrupts a fullscreen game or replaces the console mode profile.**
+- **Launching a game from the Xbox app no longer ends console mode.**
+- **Display changes that Windows rejects for a moment are retried,** and TV or receiver audio that wakes up late is selected by itself for up to 5 minutes.
+- **Drop-down lists and tooltips are readable again:** The installer and portable ZIP were missing their background, so the text underneath showed through.
 
 ### UX Improvements
-- **Change profiles with the D-Pad:** `←` / `→` switch profiles in the controller selector, alongside `LB + RB + View`. Works with Xbox and PlayStation controllers.
+- **Change profiles with the D-Pad:** `←` / `→` switch profiles in the controller selector, alongside `LB + RB + View`. Works with Xbox and PlayStation controllers. On Xbox controllers the left stick works too.
 
 ### Languages
 - **FrameShift follows the Windows language by default** (Spanish on Spanish Windows, English otherwise). Existing installations keep their choice.
